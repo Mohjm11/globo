@@ -75,23 +75,23 @@ enum TimelineBuilder {
         case .together, .second:
             guard let t = s.slotState(choice) else {
                 let hint = choice == .together ? "Co-parent a blob in the app first."
-                                               : "Add a second blob in Settings (Blob Pro)."
+                                               : "Add a second blob in Settings (Blobo Pro)."
                 return Context(language: nil, answeredSlotID: nil, feedback: nil, careReference: s.createdAt,
                                playable: false, note: hint)
             }
             let proOK = choice != .second || isPro
             return Context(language: t.language, answeredSlotID: t.answeredSlotID, feedback: t.feedback,
                            careReference: t.lastAnsweredAt ?? t.createdAt, playable: t.isPlayable && proOK,
-                           note: proOK ? t.note : "Blob Pro is needed for a second blob.")
+                           note: proOK ? t.note : "Blobo Pro is needed for a second blob.")
         }
     }
 
     static func phase(at date: Date, state: SharedState, isPro: Bool, choice: BlobChoice) -> WidgetPhase {
         let c = context(state, choice, isPro: isPro)
         guard let language = c.language else {
-            return .message(choice == .mine ? "Open Blob to adopt me!" : (c.note ?? "Open Blob to set this blob up."))
+            return .message(choice == .mine ? "Open Blobo to adopt me!" : (c.note ?? "Open Blobo to set this blob up."))
         }
-        if !c.playable { return .message(c.note ?? "Ask your friend to renew Blob Pro.") }
+        if !c.playable { return .message(c.note ?? "Ask your friend to renew Blobo Pro.") }
         if let fb = c.feedback, date >= fb.answeredAt, date < fb.endsAt { return .feedback(fb) }
 
         guard let slot = SlotScheduler.current(at: date, state: state, isPro: isPro) else {
@@ -376,7 +376,7 @@ struct BlobWidget: Widget {
                                provider: BlobProvider()) { entry in
             BlobWidgetView(entry: entry)
         }
-        .configurationDisplayName("Your Blob")
+        .configurationDisplayName("Blobo Widget")
         .description("Your blob asks you a word. Tap an answer. Add more widgets for more blobs.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()

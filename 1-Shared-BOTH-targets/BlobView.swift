@@ -21,7 +21,7 @@ enum BlobOutfit: String, CaseIterable, Identifiable, Codable {
     case lederhosen       // leather shorts, suspenders, alpine hat
     case sombrero         // woven straw sombrero
     case luchadorMask     // pastel luchador mask (shop)
-    case starCrown        // holographic halo (Blob Pro VIP)
+    case starCrown        // holographic halo (Blobo Pro VIP)
     var id: String { rawValue }
 }
 

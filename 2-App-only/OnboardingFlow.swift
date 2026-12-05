@@ -84,7 +84,7 @@ struct OnboardingFlow: View {
 
     private var bubbleText: String {
         switch step {
-        case .age, nil: "Hi! I'm your blob. Let's get to know each other."
+        case .age, nil: "Welcome to Blobo! I'm your blob. Let's get to know each other."
         case .consent: "Quick grown-up stuff first!"
         case .setup:
             if let language {

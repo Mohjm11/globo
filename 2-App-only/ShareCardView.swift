@@ -41,7 +41,7 @@ struct ShareCardView: View {
             Text("\(state.blobName) · \(state.streak)-day streak")
                 .font(Theme.Typography.title)
                 .foregroundStyle(Theme.Palette.espresso)
-            Text("made with Blob")
+            Text("made with Blobo")
                 .font(Theme.Typography.fine)
                 .foregroundStyle(Theme.Palette.espresso.opacity(0.45))
         }
@@ -64,7 +64,7 @@ struct ShareCardView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
                 Spacer()
-                Text("made with Blob")
+                Text("made with Blobo")
                     .font(Theme.Typography.fine)
                     .opacity(0.45)
             }

@@ -18,7 +18,7 @@ TEXT: ANNUAL OR MONTHLY, NO TRIAL
 "You'll be charged [$PRICE] per [year/month]. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in Settings > your name > Subscriptions."
 
 TEXT: LIFETIME
-"Blob Pro Lifetime is a one-time purchase of [$PRICE], charged to your Apple ID at confirmation. It does not renew. 'Lifetime' means for as long as Blob Pro is offered in the App."
+"Blobo Pro Lifetime is a one-time purchase of [$PRICE], charged to your Apple ID at confirmation. It does not renew. 'Lifetime' means for as long as Blobo Pro is offered in the App."
 
 TEXT: FRIEND PASS FINE PRINT (add under the Annual/Monthly text where the Friend Pass is shown)
 "The Friend Pass lets one friend co-parent your blob for free. It works only while your Pro plan is active. If Pro ends, your friend can view the shared blob for 7 days, then it freezes until you renew. Friend passes can't be sold or transferred."

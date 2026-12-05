@@ -53,7 +53,7 @@ jobs:
         run: |
           UDID="${{ steps.sim.outputs.udid }}"
           APP=$(find build/Build/Products -maxdepth 3 -name "Globo.app" | head -1)
-          BID=com.example.globo
+          BID=com.example.blobo
           mkdir -p shots
           xcrun simctl uninstall "$UDID" "$BID" || true
           xcrun simctl install "$UDID" "$APP"

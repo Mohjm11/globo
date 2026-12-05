@@ -14,7 +14,7 @@ Version 2026-12-03.1   |   Effective: [DATE]
 
 2. WHO WE ARE
 
-[COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us") is the controller of your personal data for [APP NAME] (the "App"). Contact: [SUPPORT EMAIL]. [If required: EU/UK representative and Data Protection Officer details.]
+[COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us") is the controller of your personal data for Blobo (the "App"). Contact: [SUPPORT EMAIL]. [If required: EU/UK representative and Data Protection Officer details.]
 
 3. WHAT WE COLLECT AND WHERE IT LIVES
 
@@ -31,7 +31,7 @@ When you accept our Terms and Privacy Policy, the App records the time, the vers
 If you sign in with Apple or Google, we store an account identifier from that provider (a random ID, not your name or email) on your device. We ask Apple not to share your name or email. Signing in is never required to play; we only ask if you tap Co-Parenting or Cloud Backup. [CONFIRM: Google may return basic profile details to the App; we do not store them.] Apple and Google handle your sign-in under their own privacy policies. If our cloud service is enabled, the sign-in token from Apple or Google is sent to it to create your account; for Sign in with Apple we also keep a revocation token on our server so we can fully disconnect your account when you delete it. Google's sign-in software may collect certain information as described in Google's policies.
 
 3.5 Purchases
-Payments are processed entirely by Apple. We never see your card or payment details. The App learns only whether Blob Pro is active and when it ends, using Apple's StoreKit on your device.
+Payments are processed entirely by Apple. We never see your card or payment details. The App learns only whether Blobo Pro is active and when it ends, using Apple's StoreKit on your device.
 
 3.6 Co-Parenting (only if you use it)
 If you host or join a shared blob, the following is stored on our cloud service (hosted by Supabase) and is linked to your sign-in ID:

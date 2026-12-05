@@ -3,11 +3,11 @@
 TERMS OF SERVICE
 Version 2026-12-03.1   |   Effective: [DATE]
 
-Plain-English summary (not part of the legal terms): Blob is a language-learning app with a cute character that lives on your home screen. Using it is optional and mostly free. You can upgrade to Blob Pro. Pro includes a "Friend Pass" so one friend can co-parent a blob with you at no cost. Please be kind, be honest about your age, and remember the vocabulary is for fun and learning, not professional translation.
+Plain-English summary (not part of the legal terms): Blobo is a language-learning app with a cute character that lives on your home screen. Using it is optional and mostly free. You can upgrade to Blobo Pro. Pro includes a "Friend Pass" so one friend can co-parent a blob with you at no cost. Please be kind, be honest about your age, and remember the vocabulary is for fun and learning, not professional translation.
 
 1. WHO WE ARE AND WHAT THESE TERMS COVER
 
-These Terms of Service ("Terms") are an agreement between you and [COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us", "our"). They cover your use of [APP NAME] (the "App"), including the home screen widget, Blob Pro, Co-Parenting Mode and related features (together, the "Service").
+These Terms of Service ("Terms") are an agreement between you and [COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us", "our"). They cover your use of Blobo (the "App"), including the home screen widget, Blobo Pro, Co-Parenting Mode and related features (together, the "Service").
 
 By tapping "I agree" or by using the Service, you accept these Terms and our Privacy Policy. If you do not agree, please do not use the App.
 
@@ -35,7 +35,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 4.2 Please do not: (a) copy, modify, reverse engineer or extract the source code, art or vocabulary datasets, except where the law allows; (b) use the Service to harass, bully or harm anyone; (c) post or share invite codes publicly, or sell, trade or auction Friend Passes, invite codes or accounts; (d) bypass or interfere with Pro limits, purchases, security or age checks; (e) use bots, scripts or automation to answer questions or earn coins; (f) use the Service to break any law.
 
-5. BLOB PRO: SUBSCRIPTIONS, TRIALS AND LIFETIME
+5. BLOBO PRO: SUBSCRIPTIONS, TRIALS AND LIFETIME
 
 5.1 Purchases are made through the Apple App Store and are charged to your Apple ID. Apple's terms apply to payment, billing and refunds. Prices and plan lengths are shown in the App before you buy.
 
@@ -43,7 +43,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 5.3 Free trial. If a free trial is offered, it is available once per Apple ID, may only be offered to new subscribers, and any unused part is forfeited when you purchase a subscription. When the trial ends you are charged the plan price unless you cancel at least 24 hours before it ends.
 
-5.4 Lifetime. The Lifetime option is a one-time purchase. "Lifetime" means for as long as we offer Blob Pro in the App, not for your lifetime. If we ever discontinue the App, we will give reasonable notice. [ATTORNEY: confirm wording and any refund commitment.]
+5.4 Lifetime. The Lifetime option is a one-time purchase. "Lifetime" means for as long as we offer Blobo Pro in the App, not for your lifetime. If we ever discontinue the App, we will give reasonable notice. [ATTORNEY: confirm wording and any refund commitment.]
 
 5.5 Price changes. If we change a subscription price, Apple will notify you where required and you may cancel before the new price applies.
 
@@ -55,7 +55,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 6. CO-PARENTING MODE AND THE FRIEND PASS
 
-6.1 What it is. Co-Parenting lets a Host with an active Blob Pro plan raise one shared blob with one Guest.
+6.1 What it is. Co-Parenting lets a Host with an active Blobo Pro plan raise one shared blob with one Guest.
 
 6.2 One Pro, one guest. The Friend Pass is included with the Host's active Pro plan. The Guest pays nothing and gets Co-Parenting only, not other Pro features. Each Host can have one Guest at a time. Passes cannot be transferred, sold or shared publicly.
 

@@ -1,5 +1,5 @@
 //  Catalog.swift
-//  The shop: free starters, coin-priced items, and Blob Pro VIP items.
+//  The shop: free starters, coin-priced items, and Blobo Pro VIP items.
 //  Pure logic (testable). Target membership: App + Widget.
 
 import Foundation
@@ -18,7 +18,7 @@ extension BlobOutfit {
         case .starCrown: "Holo star halo"
         }
     }
-    /// Included with Blob Pro only.
+    /// Included with Blobo Pro only.
     var isVIP: Bool { self == .starCrown }
 }
 
@@ -30,7 +30,7 @@ struct ShopItem: Identifiable, Equatable {
     let kind: Kind
     /// Coins. 0 = free starter.
     let price: Int
-    /// Included with an active Blob Pro plan (no coins needed).
+    /// Included with an active Blobo Pro plan (no coins needed).
     let proOnly: Bool
     /// nil = available for every language.
     let language: AppLanguage?
@@ -53,7 +53,7 @@ enum Catalog {
         // Outfits: coins
         .init(id: "outfit.tokyoHoodie", name: "Tokyo hoodie", kind: .outfit(.tokyoHoodie), price: 120, proOnly: false, language: .japanese),
         .init(id: "outfit.luchadorMask", name: "Pastel luchador mask", kind: .outfit(.luchadorMask), price: 150, proOnly: false, language: .spanishMX),
-        // Outfits: Blob Pro VIP
+        // Outfits: Blobo Pro VIP
         .init(id: "outfit.starCrown", name: "Holo star halo", kind: .outfit(.starCrown), price: 0, proOnly: true, language: nil),
         // Handheld props
         .init(id: "prop.none", name: "No prop", kind: .prop(.none), price: 0, proOnly: false, language: nil),

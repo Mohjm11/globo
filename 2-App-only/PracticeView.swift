@@ -105,7 +105,7 @@ struct PracticeView: View {
                 .padding(8)
                 .background(Theme.Palette.butter, in: Circle())
         }
-        .accessibilityLabel(store.isPro ? "Hear pronunciation" : "Pronunciation is a Blob Pro feature")
+        .accessibilityLabel(store.isPro ? "Hear pronunciation" : "Pronunciation is a Blobo Pro feature")
     }
 
     private func answer(_ index: Int, _ q: Question) {
