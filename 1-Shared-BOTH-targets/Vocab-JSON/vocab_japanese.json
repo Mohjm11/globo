@@ -1,0 +1,317 @@
+[
+ {
+  "id": "ja_ohayo",
+  "language": "ja",
+  "text": "おはよう",
+  "reading": "ohayō",
+  "meaning": "good morning",
+  "category": "greeting",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "ja_kohi",
+  "language": "ja",
+  "text": "コーヒー",
+  "reading": "kōhī",
+  "meaning": "coffee",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_asagohan",
+  "language": "ja",
+  "text": "朝ごはん",
+  "reading": "asagohan",
+  "meaning": "breakfast",
+  "category": "food",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "ja_pan",
+  "language": "ja",
+  "text": "パン",
+  "reading": "pan",
+  "meaning": "bread",
+  "category": "food",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_mizu",
+  "language": "ja",
+  "text": "水",
+  "reading": "mizu",
+  "meaning": "water",
+  "category": "drink",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "ja_gyunyu",
+  "language": "ja",
+  "text": "牛乳",
+  "reading": "gyūnyū",
+  "meaning": "milk",
+  "category": "drink",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "ja_ocha",
+  "language": "ja",
+  "text": "お茶",
+  "reading": "ocha",
+  "meaning": "tea",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "evening"
+  ]
+ },
+ {
+  "id": "ja_hirugohan",
+  "language": "ja",
+  "text": "昼ごはん",
+  "reading": "hirugohan",
+  "meaning": "lunch",
+  "category": "food",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_shigoto",
+  "language": "ja",
+  "text": "仕事",
+  "reading": "shigoto",
+  "meaning": "work",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_kaisha",
+  "language": "ja",
+  "text": "会社",
+  "reading": "kaisha",
+  "meaning": "company",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_arigato",
+  "language": "ja",
+  "text": "ありがとう",
+  "reading": "arigatō",
+  "meaning": "thank you",
+  "category": "greeting",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "ja_taberu",
+  "language": "ja",
+  "text": "食べる",
+  "reading": "taberu",
+  "meaning": "to eat",
+  "category": "action",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "ja_mado",
+  "language": "ja",
+  "text": "窓",
+  "reading": "mado",
+  "meaning": "window",
+  "category": "object",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "ja_yugohan",
+  "language": "ja",
+  "text": "夕ごはん",
+  "reading": "yūgohan",
+  "meaning": "dinner",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "ja_ie",
+  "language": "ja",
+  "text": "家",
+  "reading": "ie",
+  "meaning": "house",
+  "category": "place",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "ja_kaeru",
+  "language": "ja",
+  "text": "帰る",
+  "reading": "kaeru",
+  "meaning": "to go home",
+  "category": "action",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "ja_hon",
+  "language": "ja",
+  "text": "本",
+  "reading": "hon",
+  "meaning": "book",
+  "category": "object",
+  "contexts": [
+   "evening",
+   "night"
+  ]
+ },
+ {
+  "id": "ja_ofuro",
+  "language": "ja",
+  "text": "お風呂",
+  "reading": "ofuro",
+  "meaning": "bath",
+  "category": "place",
+  "contexts": [
+   "evening",
+   "night"
+  ]
+ },
+ {
+  "id": "ja_ame",
+  "language": "ja",
+  "text": "雨",
+  "reading": "ame",
+  "meaning": "rain",
+  "category": "nature",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "ja_kasa",
+  "language": "ja",
+  "text": "傘",
+  "reading": "kasa",
+  "meaning": "umbrella",
+  "category": "object",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "ja_tsuki",
+  "language": "ja",
+  "text": "月",
+  "reading": "tsuki",
+  "meaning": "moon",
+  "category": "nature",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_yoru",
+  "language": "ja",
+  "text": "夜",
+  "reading": "yoru",
+  "meaning": "night",
+  "category": "time",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_neru",
+  "language": "ja",
+  "text": "寝る",
+  "reading": "neru",
+  "meaning": "to sleep",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_tsukareta",
+  "language": "ja",
+  "text": "疲れた",
+  "reading": "tsukareta",
+  "meaning": "tired",
+  "category": "feeling",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_beddo",
+  "language": "ja",
+  "text": "ベッド",
+  "reading": "beddo",
+  "meaning": "bed",
+  "category": "object",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_oyasumi",
+  "language": "ja",
+  "text": "おやすみ",
+  "reading": "oyasumi",
+  "meaning": "good night",
+  "category": "greeting",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_yume",
+  "language": "ja",
+  "text": "夢",
+  "reading": "yume",
+  "meaning": "dream",
+  "category": "nature",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "ja_neko",
+  "language": "ja",
+  "text": "猫",
+  "reading": "neko",
+  "meaning": "cat",
+  "category": "animal",
+  "contexts": [
+   "any"
+  ]
+ }
+]

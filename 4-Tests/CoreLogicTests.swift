@@ -1,0 +1,314 @@
+//  CoreLogicTests.swift
+//  Add to a Unit Test target; change `BlobApp` below to your app module name.
+
+import XCTest
+@testable import BlobApp
+
+final class CoParentingTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let day: TimeInterval = 86_400
+
+    private func host(pro: Bool = true, expires: Date? = nil, lifetime: Bool = false,
+                      tier: AccessTier = .full) -> HostContext {
+        HostContext(isPro: pro, tier: tier, proExpiresAt: expires, lifetime: lifetime)
+    }
+
+    private func activeLink(validUntil: Date) throws -> CoParentLink {
+        var link = try CoParenting.createLink(hostUserID: "host", blobID: UUID(),
+                                              host: host(expires: validUntil), existing: [], now: t0).get()
+        let code = link.invite!.code
+        XCTAssertNoThrow(try CoParenting.redeem(&link, code: code, guestUserID: "guest",
+                                                guestTier: .full, now: t0 + 60).get())
+        CoParenting.approveGuest(&link, now: t0 + 120)
+        return link
+    }
+
+    func testHostMustBeProAndEligible() {
+        XCTAssertEqual(CoParenting.createLink(hostUserID: "h", blobID: UUID(), host: host(pro: false),
+                                              existing: [], now: t0).err, .hostNotPro)
+        XCTAssertEqual(CoParenting.createLink(hostUserID: "h", blobID: UUID(), host: host(tier: .restricted),
+                                              existing: [], now: t0).err, .hostNotEligible)
+    }
+
+    func testOnlyOneGuestSlot() throws {
+        let link = try activeLink(validUntil: t0 + 30 * day)
+        let second = CoParenting.createLink(hostUserID: "host", blobID: UUID(), host: host(),
+                                            existing: [link], now: t0 + day)
+        XCTAssertEqual(second.err, .guestSlotInUse)
+    }
+
+    func testRedeemGuards() throws {
+        var link = try CoParenting.createLink(hostUserID: "host", blobID: UUID(),
+                                              host: host(expires: t0 + 30 * day), existing: [], now: t0).get()
+        let code = link.invite!.code
+        XCTAssertEqual(CoParenting.redeem(&link, code: code, guestUserID: "host", guestTier: .full, now: t0).err, .guestIsHost)
+        XCTAssertEqual(CoParenting.redeem(&link, code: code, guestUserID: "kid", guestTier: .restricted, now: t0).err, .guestNotEligible)
+        XCTAssertEqual(CoParenting.redeem(&link, code: "nope", guestUserID: "g", guestTier: .full, now: t0).err, .invalidCode)
+        XCTAssertEqual(CoParenting.redeem(&link, code: code, guestUserID: "g", guestTier: .full,
+                                          now: t0 + CoParentPolicy.inviteLifetime + 1).err, .expired)
+    }
+
+    func testGuestNeedsHostApproval() throws {
+        var link = try CoParenting.createLink(hostUserID: "host", blobID: UUID(),
+                                              host: host(expires: t0 + 30 * day), existing: [], now: t0).get()
+        _ = try CoParenting.redeem(&link, code: link.invite!.code, guestUserID: "g", guestTier: .full, now: t0).get()
+        XCTAssertEqual(CoParenting.status(of: link, now: t0), .awaitingApproval)
+        CoParenting.approveGuest(&link, now: t0)
+        XCTAssertEqual(CoParenting.status(of: link, now: t0), .active)
+    }
+
+    func testProLapseTimeline() throws {
+        let end = t0 + 30 * day
+        var link = try activeLink(validUntil: end)
+        XCTAssertEqual(CoParenting.status(of: link, now: end - 1), .active)
+
+        let graceEnd = end + 7 * day
+        XCTAssertEqual(CoParenting.status(of: link, now: end + day), .graceReadOnly(until: graceEnd))
+        XCTAssertFalse(CoParenting.guestPermissions(for: CoParenting.status(of: link, now: end + day)).canAnswer)
+
+        XCTAssertEqual(CoParenting.status(of: link, now: graceEnd + 1), .frozen(since: graceEnd))
+
+        // Host renews → everything resumes automatically
+        CoParenting.refreshHostEntitlement(&link, isPro: true, expiresAt: end + 60 * day, lifetime: false, now: end + 10 * day)
+        XCTAssertEqual(CoParenting.status(of: link, now: end + 10 * day), .active)
+    }
+
+    func testRefundFreezesImmediatelyAndRetentionEnds() throws {
+        var link = try activeLink(validUntil: t0 + 365 * day)
+        CoParenting.markHostProRevoked(&link, now: t0 + 10 * day)
+        XCTAssertEqual(CoParenting.status(of: link, now: t0 + 10 * day + 1), .frozen(since: t0 + 10 * day))
+        XCTAssertEqual(CoParenting.status(of: link, now: t0 + 10 * day + 181 * day), .ended(.frozenRetentionExpired))
+    }
+
+    func testLifetimeNeverLapses() throws {
+        var link = try activeLink(validUntil: t0 + day)
+        CoParenting.refreshHostEntitlement(&link, isPro: true, expiresAt: nil, lifetime: true, now: t0)
+        XCTAssertEqual(CoParenting.status(of: link, now: t0 + 5000 * day), .active)
+    }
+
+    func testCooldownAfterGuestLeaves() throws {
+        var link = try activeLink(validUntil: t0 + 365 * day)
+        link.guestLeftAt = t0 + 5 * day
+        let early = CoParenting.createLink(hostUserID: "host", blobID: UUID(), host: host(),
+                                           existing: [link], now: t0 + 6 * day)
+        XCTAssertEqual(early.err, .cooldown(until: t0 + 12 * day))
+        XCTAssertNotNil(try? CoParenting.createLink(hostUserID: "host", blobID: UUID(), host: host(),
+                                                    existing: [link], now: t0 + 13 * day).get())
+    }
+
+    func testSharedBlobMergeKeepsBothParentsCoins() {
+        let id = UUID()
+        var a = SharedBlobRecord(blobID: id, name: "Mochi", outfit: .none, skinHex: 0xF7E5A3, appearanceUpdatedAt: t0)
+        var b = a
+        a.coinsByUser = ["host": 50]
+        b.coinsByUser = ["guest": 30, "host": 40]
+        let m = a.merged(with: b)
+        XCTAssertEqual(m.totalCoins, 80)
+        XCTAssertEqual(a.merged(with: b), b.merged(with: a))   // commutative
+    }
+}
+
+final class SM2Tests: XCTestCase {
+    func testCorrectAnswersGrowIntervals() {
+        let now = Date()
+        var c = CardState.new(id: "x", now: now)
+        SM2.review(&c, correct: true, now: now); XCTAssertEqual(c.intervalDays, 1)
+        SM2.review(&c, correct: true, now: now); XCTAssertEqual(c.intervalDays, 6)
+        SM2.review(&c, correct: true, now: now); XCTAssertGreaterThan(c.intervalDays, 6)
+    }
+
+    func testWrongAnswerResetsAndComesBackToday() {
+        let now = Date()
+        var c = CardState.new(id: "x", now: now)
+        SM2.review(&c, correct: true, now: now)
+        SM2.review(&c, correct: false, now: now)
+        XCTAssertEqual(c.repetitions, 0)
+        XCTAssertEqual(c.lapses, 1)
+        XCTAssertEqual(c.due.timeIntervalSince(now), SM2.relearnDelay, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(c.ease, 1.3)
+    }
+}
+
+final class AgePolicyTests: XCTestCase {
+    func testMinimumAgeByRegion() {
+        XCTAssertEqual(AgePolicy.minimumAge(region: "US"), 13)
+        XCTAssertEqual(AgePolicy.minimumAge(region: "DE"), 16)
+        XCTAssertEqual(AgePolicy.minimumAge(region: "GB"), 16)
+    }
+
+    func testUsesYoungestPossibleBirthday() {
+        // "now" = 15 Jun 2026. Born June 2013 → could be 12 (birthday 30 Jun) → restricted in the US.
+        let now = DateComponents(calendar: .current, year: 2026, month: 6, day: 15).date!
+        XCTAssertEqual(AgePolicy.tier(birthMonth: 6, birthYear: 2013, region: "US", now: now), .restricted)
+        XCTAssertEqual(AgePolicy.tier(birthMonth: 5, birthYear: 2013, region: "US", now: now), .full)
+    }
+}
+
+private extension Result {
+    var err: Failure? { if case .failure(let e) = self { return e }; return nil }
+}
+
+// MARK: - Shop, shared state, revive, names, age (storefront)
+
+final class ShopAndStateTests: XCTestCase {
+    private func item(_ id: String) -> ShopItem { Catalog.items.first { $0.id == id }! }
+
+    func testBuyWithCoinsAndEquip() {
+        var s = SharedState()
+        s.coins = 130
+        XCTAssertEqual(ShopEngine.buy(item("outfit.tokyoHoodie"), state: &s, isPro: false).err, nil)
+        XCTAssertEqual(s.coins, 10)
+        XCTAssertTrue(ShopEngine.equip(item("outfit.tokyoHoodie"), state: &s, isPro: false))
+        XCTAssertEqual(s.outfit, .tokyoHoodie)
+    }
+
+    func testNotEnoughCoinsAndProGate() {
+        var s = SharedState()
+        s.coins = 10
+        XCTAssertEqual(ShopEngine.buy(item("outfit.luchadorMask"), state: &s, isPro: false).err, .notEnoughCoins)
+        XCTAssertEqual(ShopEngine.buy(item("room.kyotoGarden"), state: &s, isPro: false).err, .needsPro)
+        XCTAssertFalse(ShopEngine.equip(item("room.kyotoGarden"), state: &s, isPro: false))
+        XCTAssertTrue(ShopEngine.equip(item("room.kyotoGarden"), state: &s, isPro: true))
+    }
+
+    func testVIPFallsBackWhenProLapses() {
+        var s = SharedState()
+        s.outfit = .starCrown
+        s.roomTheme = .cottagecore
+        XCTAssertEqual(Catalog.effectiveOutfit(s, isPro: false), .none)
+        XCTAssertEqual(Catalog.effectiveRoom(s, isPro: false), .cozy)
+        XCTAssertEqual(Catalog.effectiveOutfit(s, isPro: true), .starCrown)
+    }
+
+    func testOldSavedStateStillDecodes() throws {
+        // An older save with only a couple of fields must not wipe progress.
+        let json = #"{"coins": 42, "streak": 3, "blobName": "Pip"}"#.data(using: .utf8)!
+        let s = try JSONDecoder().decode(SharedState.self, from: json)
+        XCTAssertEqual(s.coins, 42)
+        XCTAssertEqual(s.streak, 3)
+        XCTAssertEqual(s.blobName, "Pip")
+        XCTAssertEqual(s.roomTheme, .cozy)
+        XCTAssertTrue(s.unlockedItems.isEmpty)
+    }
+
+    func testProForgivesOneMissedDay() {
+        let cal = Calendar.current
+        let day1 = Date(timeIntervalSince1970: 1_800_000_000)
+        var pro = SharedState(); pro.recordActivity(at: day1, isPro: true)
+        pro.recordActivity(at: cal.date(byAdding: .day, value: 2, to: day1)!, isPro: true)
+        XCTAssertEqual(pro.streak, 2)
+        var free = SharedState(); free.recordActivity(at: day1, isPro: false)
+        free.recordActivity(at: cal.date(byAdding: .day, value: 2, to: day1)!, isPro: false)
+        XCTAssertEqual(free.streak, 1)
+    }
+
+    func testReviveRules() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var s = SharedState()
+        s.createdAt = now.addingTimeInterval(-10 * 3600)
+        XCTAssertTrue(ReviveEngine.canRevive(s, isPro: false, now: now))
+        s.lastReviveAt = now.addingTimeInterval(-2 * 86_400)
+        XCTAssertFalse(ReviveEngine.canRevive(s, isPro: false, now: now))
+        XCTAssertTrue(ReviveEngine.canRevive(s, isPro: true, now: now))
+        s.createdAt = now   // fresh blob doesn't need reviving
+        XCTAssertFalse(ReviveEngine.canRevive(s, isPro: true, now: now))
+    }
+
+    func testBlobNameCleaning() {
+        XCTAssertEqual(BlobNameValidator.clean("  Mo@@chi!! "), "Mochi")
+        XCTAssertEqual(BlobNameValidator.clean("http://evil.com"), "httpevilcom")
+        XCTAssertEqual(BlobNameValidator.clean("!!!"), "Mochi")
+        XCTAssertLessThanOrEqual(BlobNameValidator.clean(String(repeating: "a", count: 40)).count, 16)
+    }
+
+    func testStorefrontCanRaiseMinimumAge() {
+        XCTAssertEqual(AgePolicy.minimumAge(region: "US", storefrontAlpha3: "DEU"), 16)
+        XCTAssertEqual(AgePolicy.minimumAge(region: "US", storefrontAlpha3: "USA"), 13)
+        XCTAssertEqual(AgePolicy.minimumAge(region: "FR", storefrontAlpha3: "USA"), 16)
+    }
+}
+
+// MARK: - Passport, Speed Feed, second-blob slots, streak rules
+
+final class PassportAndSlotTests: XCTestCase {
+    func testThemesCoverEveryWordAndNightIsExclusive() {
+        for language in AppLanguage.allCases {
+            let entries = VocabLibrary.shared.entries(for: language)
+            XCTAssertGreaterThanOrEqual(entries.count, 28, "\(language) vocab missing from the test bundle?")
+            let night = entries.filter { $0.contexts == ["night"] }
+            XCTAssertTrue(night.allSatisfy { PassportTheme.theme(for: $0) == .nighttime })
+        }
+    }
+
+    func testCollectedOnlyAfterACorrectAnswer() {
+        var s = SharedState()
+        var card = CardState.new(id: "fr_cafe")
+        s.cards["fr_cafe"] = card
+        XCTAssertFalse(Passport.isCollected("fr_cafe", state: s))
+        SM2.review(&card, correct: true)
+        s.cards["fr_cafe"] = card
+        XCTAssertTrue(Passport.isCollected("fr_cafe", state: s))
+        XCTAssertEqual(Passport.progress(language: .french, state: s).collected, 1)
+    }
+
+    func testOldCardsWithoutCorrectCountStillLoad() throws {
+        let json = #"{"id":"fr_cafe","repetitions":2,"due":"2026-01-01T00:00:00Z"}"#.data(using: .utf8)!
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let card = try dec.decode(CardState.self, from: json)
+        XCTAssertTrue(card.isCollected)   // repetitions > 0 counts
+    }
+
+    func testSpeedFeedRewardCapsAndDailyLimit() {
+        XCTAssertEqual(SpeedFeedEngine.reward(score: 7, isPro: false, playsToday: 0), 7)
+        XCTAssertEqual(SpeedFeedEngine.reward(score: 40, isPro: false, playsToday: 0), SpeedFeedEngine.maxCoinsPerRun)
+        XCTAssertEqual(SpeedFeedEngine.reward(score: 10, isPro: true, playsToday: 2), 20)
+        XCTAssertEqual(SpeedFeedEngine.reward(score: 10, isPro: false, playsToday: 3), 0)
+        XCTAssertEqual(SpeedFeedEngine.reward(score: -4, isPro: false, playsToday: 0), 0)
+    }
+
+    func testSlotStateAccessors() {
+        var s = SharedState()
+        XCTAssertNil(s.slotState(.mine))
+        s.setSlot(.second, TogetherState(linkID: nil, language: .german, name: "Pip", mode: .detachedSolo))
+        XCTAssertEqual(s.slotState(.second)?.language, .german)
+        XCTAssertNil(s.slotState(.together))
+        XCTAssertTrue(s.second?.isPlayable ?? false)
+    }
+
+    func testFrozenTogetherBlobDoesNotDecay() {
+        var t = TogetherState()
+        t.lastAnsweredAt = Date().addingTimeInterval(-30 * 3600)
+        t.mode = .active
+        XCTAssertEqual(MoodResolver.mood(together: t, at: .now), .sad)
+        t.mode = .frozen
+        XCTAssertEqual(MoodResolver.mood(together: t, at: .now), .idle)
+    }
+
+    func testEarnKeepsLifetimeCounterWhenSpending() {
+        var s = SharedState()
+        s.earn(50)
+        s.coins -= 30          // spending in the shop
+        XCTAssertEqual(s.lifetimeCoins, 50)   // grow-only counter for Co-Parenting
+        XCTAssertEqual(s.coins, 20)
+    }
+
+    func testSharedBlobMergeCarriesLanguageAndKeepsHighestCounters() {
+        let id = UUID()
+        var a = SharedBlobRecord(blobID: id, name: "A", outfit: .none, skinHex: 1, appearanceUpdatedAt: Date(timeIntervalSince1970: 10))
+        a.language = .japanese
+        var b = SharedBlobRecord(blobID: id, name: "B", outfit: .sombrero, skinHex: 2, appearanceUpdatedAt: Date(timeIntervalSince1970: 20))
+        b.language = .german
+        a.coinsByUser = ["u1": 5]; b.coinsByUser = ["u1": 9, "u2": 1]
+        let m = a.merged(with: b)
+        XCTAssertEqual(m.name, "B")
+        XCTAssertEqual(m.language, .german)
+        XCTAssertEqual(m.coinsByUser["u1"], 9)
+        XCTAssertEqual(m.totalCoins, 10)
+    }
+
+    func testBackendErrorMapping() {
+        XCTAssertEqual(CoParentingError(BackendError.server("rate_limited")), .rateLimited)
+        XCTAssertEqual(CoParentingError(BackendError.server("ERROR: slot_in_use")), .slotInUse)
+        XCTAssertEqual(CoParentingError(BackendError.notConfigured), .notConfigured)
+    }
+}

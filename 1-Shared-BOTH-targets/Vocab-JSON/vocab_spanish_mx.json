@@ -1,0 +1,338 @@
+[
+ {
+  "id": "es_cafe",
+  "language": "es",
+  "text": "el café",
+  "reading": null,
+  "meaning": "coffee",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "es_desayuno",
+  "language": "es",
+  "text": "el desayuno",
+  "reading": null,
+  "meaning": "breakfast",
+  "category": "food",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "es_pan",
+  "language": "es",
+  "text": "el pan",
+  "reading": null,
+  "meaning": "bread",
+  "category": "food",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "es_leche",
+  "language": "es",
+  "text": "la leche",
+  "reading": null,
+  "meaning": "milk",
+  "category": "drink",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "es_manana",
+  "language": "es",
+  "text": "la mañana",
+  "reading": null,
+  "meaning": "the morning",
+  "category": "time",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "es_buenosdias",
+  "language": "es",
+  "text": "buenos días",
+  "reading": null,
+  "meaning": "good morning",
+  "category": "greeting",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "es_agua",
+  "language": "es",
+  "text": "el agua",
+  "reading": null,
+  "meaning": "water",
+  "category": "drink",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "es_te",
+  "language": "es",
+  "text": "el té",
+  "reading": null,
+  "meaning": "tea",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "evening"
+  ]
+ },
+ {
+  "id": "es_comida",
+  "language": "es",
+  "text": "la comida",
+  "reading": null,
+  "meaning": "lunch (main midday meal)",
+  "category": "food",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "es_trabajo",
+  "language": "es",
+  "text": "el trabajo",
+  "reading": null,
+  "meaning": "work",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "es_oficina",
+  "language": "es",
+  "text": "la oficina",
+  "reading": null,
+  "meaning": "office",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "es_comer",
+  "language": "es",
+  "text": "comer",
+  "reading": null,
+  "meaning": "to eat",
+  "category": "action",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "es_gracias",
+  "language": "es",
+  "text": "gracias",
+  "reading": null,
+  "meaning": "thank you",
+  "category": "greeting",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "es_calle",
+  "language": "es",
+  "text": "la calle",
+  "reading": null,
+  "meaning": "street",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "es_cena",
+  "language": "es",
+  "text": "la cena",
+  "reading": null,
+  "meaning": "dinner",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "es_sopa",
+  "language": "es",
+  "text": "la sopa",
+  "reading": null,
+  "meaning": "soup",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "es_tarde",
+  "language": "es",
+  "text": "la tarde",
+  "reading": null,
+  "meaning": "the afternoon",
+  "category": "time",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "es_casa",
+  "language": "es",
+  "text": "la casa",
+  "reading": null,
+  "meaning": "house",
+  "category": "place",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "es_iracasa",
+  "language": "es",
+  "text": "ir a casa",
+  "reading": null,
+  "meaning": "to go home",
+  "category": "action",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "es_libro",
+  "language": "es",
+  "text": "el libro",
+  "reading": null,
+  "meaning": "book",
+  "category": "object",
+  "contexts": [
+   "evening",
+   "night"
+  ]
+ },
+ {
+  "id": "es_lluvia",
+  "language": "es",
+  "text": "la lluvia",
+  "reading": null,
+  "meaning": "rain",
+  "category": "nature",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "es_paraguas",
+  "language": "es",
+  "text": "el paraguas",
+  "reading": null,
+  "meaning": "umbrella",
+  "category": "object",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "es_dormir",
+  "language": "es",
+  "text": "dormir",
+  "reading": null,
+  "meaning": "to sleep",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_cansado",
+  "language": "es",
+  "text": "cansado",
+  "reading": null,
+  "meaning": "tired",
+  "category": "feeling",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_noche",
+  "language": "es",
+  "text": "la noche",
+  "reading": null,
+  "meaning": "the night",
+  "category": "time",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_cama",
+  "language": "es",
+  "text": "la cama",
+  "reading": null,
+  "meaning": "bed",
+  "category": "object",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_luna",
+  "language": "es",
+  "text": "la luna",
+  "reading": null,
+  "meaning": "moon",
+  "category": "nature",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_buenasnoches",
+  "language": "es",
+  "text": "buenas noches",
+  "reading": null,
+  "meaning": "good night",
+  "category": "greeting",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_sonar",
+  "language": "es",
+  "text": "soñar",
+  "reading": null,
+  "meaning": "to dream",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "es_gato",
+  "language": "es",
+  "text": "el gato",
+  "reading": null,
+  "meaning": "cat",
+  "category": "animal",
+  "contexts": [
+   "any"
+  ]
+ }
+]

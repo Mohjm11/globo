@@ -1,0 +1,6 @@
+*.xcodeproj
+GeneratedInfo/
+build/
+shots/
+*.log
+.DS_Store

@@ -1,0 +1,147 @@
+[DRAFT TEMPLATE: NOT LEGAL ADVICE. Have a licensed attorney review and complete every [BRACKETED] item before publishing. Delete this line before release.]
+
+TERMS OF SERVICE
+Version 2026-12-03.1   |   Effective: [DATE]
+
+Plain-English summary (not part of the legal terms): Blob is a language-learning app with a cute character that lives on your home screen. Using it is optional and mostly free. You can upgrade to Blob Pro. Pro includes a "Friend Pass" so one friend can co-parent a blob with you at no cost. Please be kind, be honest about your age, and remember the vocabulary is for fun and learning, not professional translation.
+
+1. WHO WE ARE AND WHAT THESE TERMS COVER
+
+These Terms of Service ("Terms") are an agreement between you and [COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us", "our"). They cover your use of [APP NAME] (the "App"), including the home screen widget, Blob Pro, Co-Parenting Mode and related features (together, the "Service").
+
+By tapping "I agree" or by using the Service, you accept these Terms and our Privacy Policy. If you do not agree, please do not use the App.
+
+2. WHO CAN USE THE APP
+
+2.1 Minimum age. The minimum age to use the full App is 13 in the United States and most countries, and 16 in the European Economic Area and the United Kingdom (or a higher age where your local law requires it).
+
+2.2 Limited mode for younger users. If you are under the minimum age, the App runs in a limited, local-only mode: no accounts, no Co-Parenting and no data leaves your device. A parent or guardian should read these Terms with you and agree on your behalf.
+
+2.3 Honest age. You must give accurate age information. If we learn that it was inaccurate, we may switch the App to limited mode.
+
+2.4 Teens. If you are under 18, you confirm that a parent or guardian permits you to use the App and to make any purchases, where your local law requires that permission.
+
+2.5 Co-Parenting is only for people who have passed the age check for full access.
+
+3. YOUR ACCOUNT
+
+3.1 Signing in with Apple or Google is optional for solo play and may be needed for Co-Parenting. You are responsible for your device and your sign-in provider account.
+
+3.2 You can delete your account and data at any time in Settings > "Delete My Account & All Data". See the Privacy Policy for details.
+
+4. LICENSE AND ACCEPTABLE USE
+
+4.1 License. We give you a personal, non-commercial, non-exclusive, non-transferable, revocable license to use the App on devices you own or control, subject to these Terms.
+
+4.2 Please do not: (a) copy, modify, reverse engineer or extract the source code, art or vocabulary datasets, except where the law allows; (b) use the Service to harass, bully or harm anyone; (c) post or share invite codes publicly, or sell, trade or auction Friend Passes, invite codes or accounts; (d) bypass or interfere with Pro limits, purchases, security or age checks; (e) use bots, scripts or automation to answer questions or earn coins; (f) use the Service to break any law.
+
+5. BLOB PRO: SUBSCRIPTIONS, TRIALS AND LIFETIME
+
+5.1 Purchases are made through the Apple App Store and are charged to your Apple ID. Apple's terms apply to payment, billing and refunds. Prices and plan lengths are shown in the App before you buy.
+
+5.2 Auto-renewal. Monthly and Annual plans renew automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your Apple ID is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your device's Settings > [your name] > Subscriptions. Deleting the App does not cancel a subscription.
+
+5.3 Free trial. If a free trial is offered, it is available once per Apple ID, may only be offered to new subscribers, and any unused part is forfeited when you purchase a subscription. When the trial ends you are charged the plan price unless you cancel at least 24 hours before it ends.
+
+5.4 Lifetime. The Lifetime option is a one-time purchase. "Lifetime" means for as long as we offer Blob Pro in the App, not for your lifetime. If we ever discontinue the App, we will give reasonable notice. [ATTORNEY: confirm wording and any refund commitment.]
+
+5.5 Price changes. If we change a subscription price, Apple will notify you where required and you may cancel before the new price applies.
+
+5.6 Refunds. Apple handles refund requests for App Store purchases (reportaproblem.apple.com). We cannot issue refunds ourselves. Your statutory rights are not affected.
+
+5.7 Restore Purchases is available on the paywall and in Settings.
+
+5.8 Features may change over time. We will not remove a core Pro feature during a period you have already paid for without a fair remedy. [ATTORNEY: confirm.]
+
+6. CO-PARENTING MODE AND THE FRIEND PASS
+
+6.1 What it is. Co-Parenting lets a Host with an active Blob Pro plan raise one shared blob with one Guest.
+
+6.2 One Pro, one guest. The Friend Pass is included with the Host's active Pro plan. The Guest pays nothing and gets Co-Parenting only, not other Pro features. Each Host can have one Guest at a time. Passes cannot be transferred, sold or shared publicly.
+
+6.3 Invitations. Invite codes are short-lived and single-use. The Host must approve each Guest before they join. Only invite people you know and trust. We provide no search, public profiles, chat or free-text messaging. The only messages are preset "nudges".
+
+6.4 If the Host's Pro ends.
+(a) For 7 days after the Host's Pro period ends, the Guest can still view the shared blob but cannot answer questions or send nudges.
+(b) After that the shared blob is frozen. It stays saved but does not change, and neither person can play it, until the Host's Pro is active again. It then resumes automatically.
+(c) If the Host's purchase is refunded or revoked by Apple, the shared blob freezes immediately.
+(d) If a shared blob stays frozen for 180 days in a row, we may end the link and delete the shared blob data. [CONFIRM: offer each person a local copy before deletion.]
+(e) The Host's own solo blob and progress are not affected.
+
+6.5 Ending a link. A Host can remove a Guest, and a Guest can leave, at any time. After a Guest leaves or is removed, the Host may invite a new Guest after 7 days. If a Host deletes their account, the link ends and the Guest may keep a local solo copy of the blob. [CONFIRM: feature.]
+
+6.6 No guarantees on sync. Co-Parenting needs an internet connection and a signed-in account. Updates may be delayed.
+
+6.7 Co-Parenting is not available in limited (under-age) mode.
+
+7. COINS, OUTFITS AND ROOMS
+
+Coins, outfits, rooms and other in-app items are virtual items. They have no cash value, are not property, cannot be transferred or sold, and are not refundable except where the law requires. They may be lost when you delete your data. We may correct balances affected by bugs or abuse. Pro's coin multiplier applies only while Pro is active.
+
+8. EDUCATIONAL CONTENT DISCLAIMER
+
+The vocabulary, translations, readings and pronunciations in the App are provided for educational entertainment. They may contain regional variations, differences in formality, outdated usage or occasional inaccuracies. [If any content was created or checked with the help of automated or AI tools, say so here.] Pronunciation uses your device's built-in voices, and quality varies. Do not rely on the App for legal, medical, safety or other professional translation.
+
+9. CULTURAL CONTENT AND INTELLECTUAL PROPERTY
+
+9.1 Our blob outfits and rooms are stylized and meant to celebrate cultures and traditions respectfully. We do not use third-party characters or logos. Any third-party names or trademarks mentioned belong to their owners. If something feels disrespectful or inaccurate, please tell us at [SUPPORT EMAIL].
+
+9.2 We (and our licensors) own the App, its code, art, characters, vocabulary datasets and all related rights. These Terms do not transfer any ownership to you.
+
+9.3 If you send us feedback, you allow us to use it without obligation to you.
+
+10. WIDGETS, DEVICES AND AVAILABILITY
+
+Widget refresh timing is controlled by your device's operating system. Widgets may be delayed or out of date, and "custom frequency" is a request, not a guarantee. The App needs a compatible device and operating system. We do not promise the Service will be uninterrupted or error-free.
+
+11. PRIVACY
+
+Our Privacy Policy explains what we collect and why. In short: no ads, no tracking and no sale of your data.
+
+12. TERMINATION
+
+You may stop using the App and delete your data at any time. We may suspend or end your access if you seriously or repeatedly break these Terms, abuse the Service, or if the law requires. If we end your access for a reason other than your breach, we will [refund the unused part of any prepaid period where Apple allows / explain your options]. [ATTORNEY: confirm.]
+
+13. DISCLAIMERS
+
+To the extent the law allows, the Service is provided "as is" and "as available", without warranties of any kind, including merchantability, fitness for a particular purpose and non-infringement. Nothing in these Terms limits consumer rights you have under mandatory law (for example in the EU, the UK or Australia).
+
+14. LIMITATION OF LIABILITY
+
+To the extent the law allows, we are not liable for indirect, incidental, special, consequential or punitive damages, or for lost data, profits or goodwill. Our total liability to you for claims about the Service is limited to the greater of (a) the amount you paid us for the Service in the 12 months before the claim and (b) [US$50]. Nothing in these Terms excludes liability for death or personal injury caused by negligence, for fraud, or for anything that cannot be excluded by law. [ATTORNEY: confirm amounts and jurisdiction-specific carve-outs.]
+
+15. YOUR RESPONSIBILITY
+
+You are responsible for your own misuse of the Service. [ATTORNEY: consider removing or softening for consumers.]
+
+16. APPLE-SPECIFIC TERMS
+
+(a) Acknowledgement. These Terms are between you and us only, not Apple. We, not Apple, are solely responsible for the App and its content.
+(b) Scope of license. The license is limited to use on Apple-branded products that you own or control, as permitted by the Usage Rules in the App Store Terms of Service.
+(c) Maintenance and support. We are solely responsible for maintenance and support. Apple has no obligation to provide them.
+(d) Warranty. If the App fails to meet any applicable warranty, you may notify Apple and Apple will refund the purchase price. To the maximum extent permitted by law, Apple has no other warranty obligation. Other claims, losses and costs are our responsibility.
+(e) Product claims. We, not Apple, are responsible for claims about the App, including product liability, legal or regulatory compliance, and consumer protection or privacy claims.
+(f) Intellectual property claims. If a third party claims the App infringes their rights, we, not Apple, are solely responsible for investigating, defending and resolving the claim.
+(g) Legal compliance. You confirm that you are not located in a country under a U.S. embargo or designated a "terrorist supporting" country, and that you are not on any U.S. restricted-party list.
+(h) Developer contact. [COMPANY LEGAL NAME], [COMPANY ADDRESS], [SUPPORT EMAIL].
+(i) Third-party terms. You must follow any applicable third-party terms (for example your wireless carrier's) when using the App.
+(j) Third-party beneficiary. Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you once you accept them.
+[If you release on Google Play, add Google-specific terms.]
+
+17. CHANGES TO THESE TERMS
+
+We may update these Terms. We will show the new version in the App and, for material changes, ask you to agree again. The App records the version you accepted and when. If you disagree with a change, you can stop using the App.
+
+18. GOVERNING LAW AND DISPUTES
+
+These Terms are governed by the laws of [JURISDICTION], except that mandatory consumer protections of the country where you live still apply. Courts of [JURISDICTION] have jurisdiction, except where the law lets you bring a claim in your home courts. [OPTIONAL: US arbitration and class-action waiver. Attorney to decide.] [EU consumers: you may also use the EU online dispute resolution platform.]
+
+19. GENERAL
+
+These Terms and the Privacy Policy are the entire agreement between you and us about the Service. If a part is found unenforceable, the rest stays in effect. Not enforcing a term is not a waiver. We may transfer these Terms in a merger or sale of the business; you may not transfer them without our consent.
+
+20. CONTACT
+
+[COMPANY LEGAL NAME]
+[COMPANY ADDRESS]
+[SUPPORT EMAIL]

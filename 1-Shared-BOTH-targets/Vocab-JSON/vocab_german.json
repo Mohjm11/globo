@@ -1,0 +1,337 @@
+[
+ {
+  "id": "de_kaffee",
+  "language": "de",
+  "text": "der Kaffee",
+  "reading": null,
+  "meaning": "coffee",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "de_fruehstueck",
+  "language": "de",
+  "text": "das Frühstück",
+  "reading": null,
+  "meaning": "breakfast",
+  "category": "food",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "de_brot",
+  "language": "de",
+  "text": "das Brot",
+  "reading": null,
+  "meaning": "bread",
+  "category": "food",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "de_milch",
+  "language": "de",
+  "text": "die Milch",
+  "reading": null,
+  "meaning": "milk",
+  "category": "drink",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "de_morgen",
+  "language": "de",
+  "text": "der Morgen",
+  "reading": null,
+  "meaning": "the morning",
+  "category": "time",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "de_gutenmorgen",
+  "language": "de",
+  "text": "Guten Morgen",
+  "reading": null,
+  "meaning": "good morning",
+  "category": "greeting",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "de_wasser",
+  "language": "de",
+  "text": "das Wasser",
+  "reading": null,
+  "meaning": "water",
+  "category": "drink",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "de_tee",
+  "language": "de",
+  "text": "der Tee",
+  "reading": null,
+  "meaning": "tea",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "evening"
+  ]
+ },
+ {
+  "id": "de_mittag",
+  "language": "de",
+  "text": "das Mittagessen",
+  "reading": null,
+  "meaning": "lunch",
+  "category": "food",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "de_arbeit",
+  "language": "de",
+  "text": "die Arbeit",
+  "reading": null,
+  "meaning": "work",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "de_buero",
+  "language": "de",
+  "text": "das Büro",
+  "reading": null,
+  "meaning": "office",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "de_essen",
+  "language": "de",
+  "text": "essen",
+  "reading": null,
+  "meaning": "to eat",
+  "category": "action",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "de_danke",
+  "language": "de",
+  "text": "danke",
+  "reading": null,
+  "meaning": "thank you",
+  "category": "greeting",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "de_strasse",
+  "language": "de",
+  "text": "die Straße",
+  "reading": null,
+  "meaning": "street",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "de_abendessen",
+  "language": "de",
+  "text": "das Abendessen",
+  "reading": null,
+  "meaning": "dinner",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "de_suppe",
+  "language": "de",
+  "text": "die Suppe",
+  "reading": null,
+  "meaning": "soup",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "de_abend",
+  "language": "de",
+  "text": "der Abend",
+  "reading": null,
+  "meaning": "the evening",
+  "category": "time",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "de_haus",
+  "language": "de",
+  "text": "das Haus",
+  "reading": null,
+  "meaning": "house",
+  "category": "place",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "de_heimgehen",
+  "language": "de",
+  "text": "nach Hause gehen",
+  "reading": null,
+  "meaning": "to go home",
+  "category": "action",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "de_buch",
+  "language": "de",
+  "text": "das Buch",
+  "reading": null,
+  "meaning": "book",
+  "category": "object",
+  "contexts": [
+   "evening",
+   "night"
+  ]
+ },
+ {
+  "id": "de_regen",
+  "language": "de",
+  "text": "der Regen",
+  "reading": null,
+  "meaning": "rain",
+  "category": "nature",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "de_schirm",
+  "language": "de",
+  "text": "der Regenschirm",
+  "reading": null,
+  "meaning": "umbrella",
+  "category": "object",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "de_schlafen",
+  "language": "de",
+  "text": "schlafen",
+  "reading": null,
+  "meaning": "to sleep",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_muede",
+  "language": "de",
+  "text": "müde",
+  "reading": null,
+  "meaning": "tired",
+  "category": "feeling",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_nacht",
+  "language": "de",
+  "text": "die Nacht",
+  "reading": null,
+  "meaning": "the night",
+  "category": "time",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_bett",
+  "language": "de",
+  "text": "das Bett",
+  "reading": null,
+  "meaning": "bed",
+  "category": "object",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_mond",
+  "language": "de",
+  "text": "der Mond",
+  "reading": null,
+  "meaning": "moon",
+  "category": "nature",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_gutenacht",
+  "language": "de",
+  "text": "Gute Nacht",
+  "reading": null,
+  "meaning": "good night",
+  "category": "greeting",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_traeumen",
+  "language": "de",
+  "text": "träumen",
+  "reading": null,
+  "meaning": "to dream",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "de_katze",
+  "language": "de",
+  "text": "die Katze",
+  "reading": null,
+  "meaning": "cat",
+  "category": "animal",
+  "contexts": [
+   "any"
+  ]
+ }
+]

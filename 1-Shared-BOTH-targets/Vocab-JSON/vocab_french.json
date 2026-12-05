@@ -1,0 +1,361 @@
+[
+ {
+  "id": "fr_cafe",
+  "language": "fr",
+  "text": "le café",
+  "reading": null,
+  "meaning": "coffee",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_petitdej",
+  "language": "fr",
+  "text": "le petit-déjeuner",
+  "reading": null,
+  "meaning": "breakfast",
+  "category": "food",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "fr_pain",
+  "language": "fr",
+  "text": "le pain",
+  "reading": null,
+  "meaning": "bread",
+  "category": "food",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_lait",
+  "language": "fr",
+  "text": "le lait",
+  "reading": null,
+  "meaning": "milk",
+  "category": "drink",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "fr_croissant",
+  "language": "fr",
+  "text": "le croissant",
+  "reading": null,
+  "meaning": "croissant",
+  "category": "food",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "fr_eau",
+  "language": "fr",
+  "text": "l'eau",
+  "reading": null,
+  "meaning": "water",
+  "category": "drink",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "fr_bonjour",
+  "language": "fr",
+  "text": "bonjour",
+  "reading": null,
+  "meaning": "hello",
+  "category": "greeting",
+  "contexts": [
+   "morning",
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_matin",
+  "language": "fr",
+  "text": "le matin",
+  "reading": null,
+  "meaning": "the morning",
+  "category": "time",
+  "contexts": [
+   "morning"
+  ]
+ },
+ {
+  "id": "fr_the",
+  "language": "fr",
+  "text": "le thé",
+  "reading": null,
+  "meaning": "tea",
+  "category": "drink",
+  "contexts": [
+   "morning",
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_dejeuner",
+  "language": "fr",
+  "text": "le déjeuner",
+  "reading": null,
+  "meaning": "lunch",
+  "category": "food",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_rue",
+  "language": "fr",
+  "text": "la rue",
+  "reading": null,
+  "meaning": "street",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_travail",
+  "language": "fr",
+  "text": "le travail",
+  "reading": null,
+  "meaning": "work",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_bureau",
+  "language": "fr",
+  "text": "le bureau",
+  "reading": null,
+  "meaning": "office",
+  "category": "place",
+  "contexts": [
+   "midday"
+  ]
+ },
+ {
+  "id": "fr_manger",
+  "language": "fr",
+  "text": "manger",
+  "reading": null,
+  "meaning": "to eat",
+  "category": "action",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_merci",
+  "language": "fr",
+  "text": "merci",
+  "reading": null,
+  "meaning": "thank you",
+  "category": "greeting",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "fr_fromage",
+  "language": "fr",
+  "text": "le fromage",
+  "reading": null,
+  "meaning": "cheese",
+  "category": "food",
+  "contexts": [
+   "midday",
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_diner",
+  "language": "fr",
+  "text": "le dîner",
+  "reading": null,
+  "meaning": "dinner",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_soupe",
+  "language": "fr",
+  "text": "la soupe",
+  "reading": null,
+  "meaning": "soup",
+  "category": "food",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_soir",
+  "language": "fr",
+  "text": "le soir",
+  "reading": null,
+  "meaning": "the evening",
+  "category": "time",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_maison",
+  "language": "fr",
+  "text": "la maison",
+  "reading": null,
+  "meaning": "house",
+  "category": "place",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_rentrer",
+  "language": "fr",
+  "text": "rentrer",
+  "reading": null,
+  "meaning": "to go home",
+  "category": "action",
+  "contexts": [
+   "evening"
+  ]
+ },
+ {
+  "id": "fr_livre",
+  "language": "fr",
+  "text": "le livre",
+  "reading": null,
+  "meaning": "book",
+  "category": "object",
+  "contexts": [
+   "evening",
+   "night"
+  ]
+ },
+ {
+  "id": "fr_pluie",
+  "language": "fr",
+  "text": "la pluie",
+  "reading": null,
+  "meaning": "rain",
+  "category": "nature",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "fr_parapluie",
+  "language": "fr",
+  "text": "le parapluie",
+  "reading": null,
+  "meaning": "umbrella",
+  "category": "object",
+  "contexts": [
+   "any"
+  ]
+ },
+ {
+  "id": "fr_dormir",
+  "language": "fr",
+  "text": "dormir",
+  "reading": null,
+  "meaning": "to sleep",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_fatigue",
+  "language": "fr",
+  "text": "fatigué",
+  "reading": null,
+  "meaning": "tired",
+  "category": "feeling",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_nuit",
+  "language": "fr",
+  "text": "la nuit",
+  "reading": null,
+  "meaning": "the night",
+  "category": "time",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_lit",
+  "language": "fr",
+  "text": "le lit",
+  "reading": null,
+  "meaning": "bed",
+  "category": "object",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_lune",
+  "language": "fr",
+  "text": "la lune",
+  "reading": null,
+  "meaning": "moon",
+  "category": "nature",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_bonnenuit",
+  "language": "fr",
+  "text": "bonne nuit",
+  "reading": null,
+  "meaning": "good night",
+  "category": "greeting",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_rever",
+  "language": "fr",
+  "text": "rêver",
+  "reading": null,
+  "meaning": "to dream",
+  "category": "action",
+  "contexts": [
+   "night"
+  ]
+ },
+ {
+  "id": "fr_chat",
+  "language": "fr",
+  "text": "le chat",
+  "reading": null,
+  "meaning": "cat",
+  "category": "animal",
+  "contexts": [
+   "any"
+  ]
+ }
+]

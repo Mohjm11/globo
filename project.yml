@@ -1,0 +1,82 @@
+# XcodeGen project definition. GitHub's free Mac turns this into a real Xcode project on every run
+# (no Mac or Xcode needed on your side). Run `xcodegen generate` on a Mac to get Globo.xcodeproj.
+name: Globo
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Globo:
+    type: application
+    platform: iOS
+    sources:
+      - path: 1-Shared-BOTH-targets
+      - path: 2-App-only
+        excludes:
+          - Resources/Blob.storekit
+      - path: 2-App-only/Resources/Blob.storekit
+        buildPhase: none
+    dependencies:
+      - target: GloboWidget
+    info:
+      path: GeneratedInfo/App-Info.plist
+      properties:
+        CFBundleDisplayName: Globo
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo
+        PRODUCT_MODULE_NAME: BlobApp
+        GENERATE_INFOPLIST_FILE: NO
+        # For a real device / TestFlight build, add entitlements (App Groups, Sign in with Apple, Push)
+        # and a signing team. CI builds are unsigned simulator builds.
+
+  GloboWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: 1-Shared-BOTH-targets
+      - path: 3-Widget-only
+    info:
+      path: GeneratedInfo/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Globo Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo.widget
+        GENERATE_INFOPLIST_FILE: NO
+
+  GloboTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: 4-Tests
+    dependencies:
+      - target: Globo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Globo:
+    build:
+      targets:
+        Globo: all
+        GloboTests: [test]
+    test:
+      targets:
+        - GloboTests

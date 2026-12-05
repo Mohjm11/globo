@@ -1,0 +1,342 @@
+//  PaywallView.swift
+//  Blob Pro paywall: "Invite Your Best Friend for FREE" hook, plan cards,
+//  Restore Purchases, and auto-renewal disclosure.
+//  Target membership: App only.
+
+import SwiftUI
+import StoreKit
+
+enum PaywallTrigger {
+    case general, coParenting, moreLanguages, widgetFrequency
+}
+
+struct RestorePurchasesButton: View {
+    @Environment(StoreManager.self) private var store
+    @Binding var message: String?
+    @State private var working = false
+
+    var body: some View {
+        Button {
+            Task {
+                working = true
+                message = await store.restore().message
+                working = false
+            }
+        } label: {
+            if working { ProgressView() } else { Text("Restore Purchases") }
+        }
+        .disabled(working)
+    }
+}
+
+struct PaywallView: View {
+    var trigger: PaywallTrigger = .general
+
+    @Environment(StoreManager.self) private var store
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selected: ProProduct = .annual
+    @State private var busy = false
+    @State private var message: String?
+    @State private var legal: PolicyKind?
+    @State private var manageSubscriptions = false
+
+    private let time = TimeOfDay()
+    private var showFriendPass: Bool { app.socialFeaturesEnabled }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            LightingBackdrop(time: time)
+            ScrollView {
+                VStack(spacing: 18) {
+                    hero
+                    if store.isPro { proActiveCard } else {
+                        perks
+                        plans
+                        cta
+                    }
+                    RestorePurchasesButton(message: $message)
+                        .font(Theme.Typography.button)
+                    if !store.isPro { fineprint }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 56)
+                .padding(.bottom, 32)
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill").font(.title).symbolRenderingMode(.hierarchical)
+            }
+            .padding(16)
+            .accessibilityLabel("Close")
+        }
+        .foregroundStyle(Theme.Palette.espresso)
+        .sheet(item: $legal) { PolicyView(kind: $0) }
+        .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
+        .alert("Blob Pro", isPresented: Binding(get: { message != nil },
+                                                set: { if !$0 { message = nil } })) {
+            Button("OK") {}
+        } message: { Text(message ?? "") }
+    }
+
+    // MARK: Hero
+
+    private var hero: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: -10) {
+                BlobFigure(mood: .happy, outfit: app.profile?.outfit ?? .frenchBeret,
+                           skin: app.profile?.skin ?? Theme.Palette.butter, lighting: time)
+                if showFriendPass {
+                    BlobFigure(mood: .happy, outfit: .hachimaki, skin: Theme.Palette.sky, lighting: time)
+                }
+            }
+            .frame(height: 130)
+            .overlay(alignment: .top) {
+                if showFriendPass {
+                    HeartMark().frame(width: 28, height: 26).offset(y: -4)
+                }
+            }
+
+            Text(headline).font(Theme.Typography.display)
+                .multilineTextAlignment(.center)
+            Text(subhead).font(Theme.Typography.vocab)
+                .multilineTextAlignment(.center).opacity(0.8)
+        }
+    }
+
+    private var headline: String {
+        if store.isPro { return "You're on Blob Pro" }
+        if showFriendPass { return "Upgrade to Pro & Invite Your Best Friend for FREE" }
+        return "Unlock Blob Pro"
+    }
+
+    private var subhead: String {
+        if store.isPro { return "Thanks for supporting a tiny indie app." }
+        switch trigger {
+        case .moreLanguages: return "Raise a blob in every language, side by side."
+        case .widgetFrequency: return "Choose exactly how often your blob asks."
+        case .coParenting where showFriendPass:
+            return "Co-parent a blob together. You subscribe once, your friend plays free."
+        default:
+            return showFriendPass ? "One Pro plan, two blob parents. Your friend never pays."
+                                  : "Everything your blob can do, unlocked."
+    }
+
+    // MARK: Perks
+
+    private var perks: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showFriendPass {
+                perk("person.2.fill", "Co-Parenting + 1 Free Friend Pass", highlight: true)
+            }
+            perk("globe", "Unlimited languages and multi-blob home screen widgets")
+            perk("speaker.wave.2.fill", "Hear native pronunciation on tap")
+            perk("sparkles", "VIP outfits and dreamy rooms: Parisian Rooftop Café, Tokyo Rainy Lo-Fi Window, Kyoto Zen Garden")
+            perk("star.circle.fill", "2× coin multiplier")
+            perk("snowflake", "Unlimited streak freezes and blob revives")
+            perk("clock.fill", "Choose how often your blob asks")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+
+    private func perk(_ symbol: String, _ text: String, highlight: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .frame(width: 30, height: 30)
+                .background(highlight ? Theme.Palette.honey : Theme.Palette.sage.opacity(0.6), in: Circle())
+            Text(text).font(highlight ? Theme.Typography.bubble : Theme.Typography.vocab)
+        }
+    }
+
+    // MARK: Plans
+
+    @ViewBuilder
+    private var plans: some View {
+        switch store.loadState {
+        case .idle, .loading:
+            ProgressView().padding()
+        case .failed(let reason):
+            VStack(spacing: 8) {
+                Text("Couldn't load plans").font(Theme.Typography.bubble)
+                Text(reason).font(Theme.Typography.caption).opacity(0.7)
+                Button("Try again") { Task { await store.loadProducts() } }
+                    .buttonStyle(PillButtonStyle())
+            }
+            .cardStyle()
+        case .loaded:
+            VStack(spacing: 10) {
+                ForEach(ProProduct.allCases, id: \.self) { kind in
+                    if let p = store.product(kind) { planCard(kind, p) }
+                }
+            }
+        }
+    }
+
+    private func planCard(_ kind: ProProduct, _ product: Product) -> some View {
+        let isSelected = selected == kind
+        let trial = (kind == .annual && store.annualTrialEligible) ? store.trialLength(product) : nil
+        return Button {
+            selected = kind
+            Haptics.squish()
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(kind.title).font(Theme.Typography.bubble)
+                        if kind == .annual {
+                            badge("Best Value", fill: Theme.Palette.honey)
+                            if let pct = store.annualSavingsPercent {
+                                badge("Save \(pct)%", fill: Theme.Palette.sage)
+                            }
+                        }
+                    }
+                    Text(store.priceLine(kind)).font(Theme.Typography.vocab)
+                    if let trial {
+                        Text("\(trial) free trial").font(Theme.Typography.caption)
+                    }
+                    if kind == .annual && showFriendPass {
+                        Label("Includes 1 Free Friend Pass", systemImage: "person.2.fill")
+                            .font(Theme.Typography.caption)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Theme.Palette.cream.opacity(isSelected ? 1 : 0.7),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Theme.Palette.espresso.opacity(isSelected ? 0.85 : 0.1),
+                              lineWidth: isSelected ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(Theme.Motion.pop, value: isSelected)
+    }
+
+    private func badge(_ text: String, fill: Color) -> some View {
+        Text(text).font(Theme.Typography.fine.weight(.bold))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(fill, in: Capsule())
+    }
+
+    // MARK: CTA
+
+    private var ctaTitle: String {
+        guard let p = store.product(selected) else { return "Continue" }
+        switch selected {
+        case .annual:
+            if store.annualTrialEligible, let t = store.trialLength(p) { return "Start \(t) free trial" }
+            return "Subscribe"
+        case .monthly: return "Subscribe"
+        case .lifetime: return "Unlock forever"
+        }
+    }
+
+    private var ctaSubline: String? {
+        guard let p = store.product(selected) else { return nil }
+        switch selected {
+        case .annual:
+            if store.annualTrialEligible, store.trialLength(p) != nil {
+                return "Then \(p.displayPrice)/year. Cancel anytime."
+            }
+            return "\(p.displayPrice)/year. Cancel anytime."
+        case .monthly: return "\(p.displayPrice)/month. Cancel anytime."
+        case .lifetime: return "\(p.displayPrice) one time. No renewals."
+        }
+    }
+
+    private var cta: some View {
+        VStack(spacing: 6) {
+            Button {
+                guard let p = store.product(selected) else { return }
+                Task {
+                    busy = true
+                    let outcome = await store.purchase(p, accountToken: app.account.flatMap { UUID(uuidString: $0.userID) })
+                    busy = false
+                    switch outcome {
+                    case .success: Haptics.success(); dismiss()
+                    case .pending: message = "Your purchase is waiting for approval. We'll unlock Pro as soon as it's approved."
+                    case .failed(let m): Haptics.wrong(); message = m
+                    case .cancelled: break
+                    }
+                }
+            } label: {
+                Group {
+                    if busy { ProgressView() } else { Text(ctaTitle) }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PillButtonStyle(fill: Theme.Palette.honey))
+            .disabled(busy || store.product(selected) == nil)
+
+            if let ctaSubline {
+                Text(ctaSubline).font(Theme.Typography.caption).opacity(0.75)
+            }
+        }
+    }
+
+    private var proActiveCard: some View {
+        VStack(spacing: 12) {
+            if let end = store.expirationDate {
+                Text("Renews or ends \(end.formatted(date: .abbreviated, time: .omitted))")
+                    .font(Theme.Typography.caption)
+            } else {
+                Text("Lifetime access").font(Theme.Typography.caption)
+            }
+            Button("Manage subscription") { manageSubscriptions = true }
+                .buttonStyle(PillButtonStyle())
+        }
+        .frame(maxWidth: .infinity)
+        .cardStyle()
+    }
+
+    // MARK: Auto-renewal disclosure
+
+    private var fineprint: some View {
+        VStack(spacing: 8) {
+            Text(disclosure)
+                .font(Theme.Typography.fine)
+                .multilineTextAlignment(.leading)
+                .opacity(0.75)
+            HStack(spacing: 16) {
+                Button("Terms of Service") { legal = .terms }
+                Button("Privacy Policy") { legal = .privacy }
+            }
+            .font(Theme.Typography.fine.weight(.semibold))
+        }
+    }
+
+    /// Draft copy; final wording is reviewed by an attorney (see TODO.txt).
+    private var disclosure: String {
+        guard let p = store.product(selected) else {
+            return "Subscriptions renew automatically until canceled. Manage or cancel anytime in your device's Apple ID subscription settings."
+        }
+        if selected == .lifetime {
+            return "Blob Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
+        }
+        let period = selected == .annual ? "year" : "month"
+        let trial = (selected == .annual && store.annualTrialEligible) ? store.trialLength(p) : nil
+        let opening = trial.map {
+            "Your \($0) free trial starts today. When it ends you'll be charged \(p.displayPrice) per \(period)."
+        } ?? "You'll be charged \(p.displayPrice) per \(period)."
+        return opening
+            + " Payment is charged to your Apple ID account at confirmation of purchase (or when the trial ends)."
+            + " The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period."
+            + " Your account is charged for renewal within 24 hours before the period ends."
+            + " Manage or cancel anytime in Settings > your name > Subscriptions."
+            + " Any unused part of a free trial is forfeited when you buy a subscription."
+            + " Widget refresh timing is controlled by iOS and may vary."
+    }
+}
+
+private struct HeartMark: View {
+    var body: some View {
+        Image(systemName: "heart.fill")
+            .resizable().scaledToFit()
+            .foregroundStyle(Theme.Palette.blush)
+            .shadow(color: Theme.Palette.espresso.opacity(0.15), radius: 2, y: 1)
+    }
+}

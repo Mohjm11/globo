@@ -1,0 +1,108 @@
+BLOB APP: RUNNING TO-DO LIST
+[x] done   [ ] open   (YOU) = only you can do it   (NEXT) = code I can do next
+Last updated: Co-Parenting backend + 4-tab app + Passport/Speed Feed + multi-blob widgets
+
+==================================================
+STATUS OF YOUR 3 PHASES
+==================================================
+[x] Phase 1: native StoreKit 2, local-first onboarding, lazy Apple/Google sign-in, cloud-first deletion
+[x] Phase 2: theme tokens + time-of-day lighting + CoreHaptics + jelly (done earlier), Light/Dark/Pastel widget
+    themes, paywall hook "Upgrade to Pro & Invite Your Best Friend for FREE", full Pro suite copy, 1-pays-2-play
+    with 6-digit code + ShareLink (server-enforced), multi-blob widgets (My blob / Our blob / My second blob)
+[x] Phase 3: 4 tabs (Living Room, Boutique, Passport + Speed Feed, Share Studio), snack feeding, latest-word
+    pronunciation, Nudge Friend, 3-step Add-to-Home guide, props + rooms shop
+
+==================================================
+BUILD / XCODE SETUP (YOU)
+==================================================
+[ ] New iOS App project (SwiftUI, iOS 17+) + Widget Extension target (include Configuration App Intent). Delete the
+    template widget + App files. Only BlobApp.swift has @main (app), only BlobWidget.swift (widget).
+[ ] Capabilities: App Groups (BOTH targets), Sign in with Apple, Push Notifications (app).
+[ ] Set SharedConfig.appGroupID (SharedStore.swift) to your real group ID. ONE place.
+[ ] Target membership
+    WIDGET + APP: Theme, BlobView, Models, SharedStore, SM2, Vocab, Scheduling, RoomBackdrop, Catalog, AnswerIntent,
+                  Resources/vocab_french.json, vocab_japanese.json, vocab_german.json, vocab_spanish_mx.json
+    WIDGET ONLY:  BlobWidget
+    APP ONLY:     BlobApp, AppState, OnboardingFlow, AccountAuth, StoreManager, PaywallView, SettingsView,
+                  MainTabs, LivingRoomView, ShopView, PracticeView, Passport, ShareCardView, Snacks,
+                  AddToHomeGuide, CoParenting, CoParentingService, CoParentingViews, SupabaseClient,
+                  BackendConfig, Push, Audio, Resources/terms.txt, privacy.txt, PrivacyInfo.xcprivacy
+    TESTS:        CoreLogicTests (change `@testable import BlobApp` to your module name; the vocab JSONs must
+                  also be in the test target's bundle for the Passport test)
+[ ] Build and fix compile errors. NOTHING HERE HAS BEEN COMPILED OR RUN. Expect a round of fixes.
+[ ] Attach Resources/Blob.storekit to the scheme (or recreate the 3 products in Xcode's editor).
+[ ] Google Sign-In: Google Cloud project, iOS OAuth client, SPM GoogleSignIn-iOS, GIDClientID in Info.plist,
+    reversed client ID URL scheme. Replace the placeholder "G" icon with Google's official asset.
+
+==================================================
+BACKEND (YOU, ~30 min, see backend/README.md)
+==================================================
+[ ] Create a Supabase project; run backend/schema.sql; enable Apple + Google auth providers (Google: skip nonce).
+[ ] Deploy the 4 edge functions; set secrets (Apple key, APNs key); set the App Store Server Notifications URL.
+[ ] Paste project URL + anon key into BackendConfig.swift. Until then Co-Parenting shows "not set up".
+[ ] Test: sign in (Apple, Google), create invite, join from a 2nd account, approve, play, nudge, host Pro lapse
+    (grace -> frozen -> renew), remove/leave, delete account (cloud rows gone, Apple token revoked).
+[ ] app-store-notifications verifies the JWS signature + root fingerprint only; add full certificate-chain
+    validation before production (comment in the file). Verify the Apple Root CA G3 fingerprint constant.
+[ ] Free tier pauses after inactivity and has usage limits; monitor.
+[ ] Android: the backend is ready for it; the Android app itself is not built.
+[ ] Universal links so an invite opens the app directly (needs a domain + apple-app-site-association). Today the
+    invite is a share message with the code.
+
+==================================================
+KNOWN LIMITS / DESIGN NOTES
+==================================================
+[ ] Widget answers for the shared blob sync when the app next opens/foregrounds (the widget can't safely do
+    network calls). So partners see each other's answers with a delay.
+[ ] Host Pro status is published by the host's device and by App Store notifications (needs appAccountToken, set
+    at purchase when signed in). A purchase made before signing in is picked up on the next publish.
+[ ] "Unlimited languages / multi-blob": a Pro user can have their blob, a second blob (another language), and a
+    shared blob, each in its own widget. More than 2 solo blobs would need a bigger refactor (not built).
+[ ] Passport "Slang" theme currently holds greetings/feelings/animals; real slang words are a content task.
+[ ] Direct Instagram Stories / TikTok deep links (ShareLink opens the system sheet, which includes them).
+[ ] Speed Feed/Practice coins are capped (30/day practice, 15 per Speed Feed run, 3 coin runs/day). Tune.
+[ ] Storage is Codable files in the App Group (atomic, tolerant), not SwiftData. Deliberate.
+
+==================================================
+LEGAL & STORE (YOU)
+==================================================
+[ ] Attorney review of Terms, Privacy Policy, paywall disclosure. Fill every [BRACKET]; delete the "[DRAFT...]" first
+    line of each .txt. Privacy policy now names Supabase as the cloud provider; confirm data-access wording.
+[ ] Host terms/privacy at public URLs; keep versions equal to LegalVersion (AppState.swift); bump on changes.
+[ ] Verify every Privacy Policy claim against the final build. App Store privacy labels must match
+    (sign-in ID, Co-Parenting content, device token, identifiers).
+[ ] Attorney: minors accepting ToS, 13/16 cutoffs, COPPA stance for limited mode, Kids Category (we are NOT in it),
+    teen Co-Parenting safety design (host approval, no chat, preset nudges), Keychain age-lock wording.
+[ ] Terms 6.4(d)/6.5 "keep a local copy" is now BUILT (Co-Parenting hub). Confirm the wording matches.
+[ ] Educational disclaimer: say if AI tools helped write vocab (Terms section 8).
+[ ] Native-speaker proofreading of ALL vocab (fr, ja, de, es-MX; 30 words each), the 東京 hoodie text, hachimaki,
+    and a cultural review of every outfit, snack and room.
+[ ] Apple Declared Age Range API evaluation; Google Play Data Safety + Families (if Android).
+
+==================================================
+APP STORE CONNECT / PRODUCTS (YOU)
+==================================================
+[ ] Create products in ONE subscription group: annual (7-day free intro), monthly, lifetime. Match IDs in
+    StoreManager.swift (ProProduct). Test prices: $4.99 / $29.99 / $59.99. Decide Family Sharing.
+[ ] Sandbox testers; test purchase, cancel, Ask to Buy, refund/revocation, restore on fresh install, trial
+    eligibility, expiry. Verify "Save X%" figures against real prices.
+[ ] App icon, screenshots, listing, App Review notes (age gate, local-first, 1-pays-2-play, test accounts for
+    Co-Parenting, how to reach each feature).
+
+==================================================
+DEVICE TESTING (YOU)
+==================================================
+[ ] Widget: interactive buttons, 6-second feedback entries (iOS may not honor short entries; fall back to
+    "tap for next"), mood-decay entries, small/medium/large layouts (medium is tight), room art, Dynamic Type.
+[ ] Drag-to-feed on small screens, Reduce Motion, VoiceOver across all 4 tabs, haptics + sounds on hardware.
+[ ] Onboarding resume, re-consent, age gate edge cases (EU region, reinstall after "limited").
+[ ] Push nudges end to end (sandbox APNs), Pro refresh in the widget after expiry/refund.
+
+==================================================
+STILL OPEN (CODE, LOWER PRIORITY) (NEXT)
+==================================================
+[ ] Localization (String Catalog) once copy is frozen.
+[ ] More question types (meaning->word, True/False, audio prompts) and more outfit variants.
+[ ] Streak-at-risk local notification; scheduled study windows UI (fields exist in SharedState).
+[ ] Metal shader lighting; grow vocab to hundreds of words per language with real Slang/Travel/Café themes.
+[ ] Android client.

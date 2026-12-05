@@ -1,0 +1,27 @@
+[DRAFT TEMPLATE: NOT LEGAL ADVICE. Attorney to review. The in-app version is generated in PaywallView.disclosure from live App Store prices; keep this file and that code in sync.]
+
+PAYWALL AUTO-RENEWAL DISCLOSURE
+Version 2026-12-03.1
+
+PLACEMENT RULES (Apple 3.1.2 / FTC ROSCA and click-to-cancel / state auto-renewal laws)
+1. Show the price, billing period and renewal terms on the same screen as the purchase button, in legible type (not hidden, not tiny gray-on-gray, not behind a link only).
+2. The free-trial length and the price charged after the trial must be at least as prominent as the "Start free trial" button wording. Say "then $X/year".
+3. Show the plan name and period clearly. Show a per-month price only as secondary to the real billed price.
+4. Provide Restore Purchases, Terms of Service and Privacy Policy links on the paywall.
+5. Provide an easy way to cancel: Settings > "Manage subscription" in the App, and the Apple ID subscription settings path in the text.
+6. Friend Pass claims must be accurate: the Guest needs the Host's Pro to be active (see Terms, section 6).
+
+TEXT: ANNUAL WITH FREE TRIAL
+"Your [7-day] free trial starts today. When it ends you'll be charged [$PRICE] per year. Payment is charged to your Apple ID account at confirmation of purchase (or when the trial ends). The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in Settings > your name > Subscriptions. Any unused part of a free trial is forfeited when you buy a subscription. Includes 1 Friend Pass: your friend gets Co-Parenting free for as long as your Pro plan is active. Widget refresh timing is controlled by iOS and may vary."
+
+TEXT: ANNUAL OR MONTHLY, NO TRIAL
+"You'll be charged [$PRICE] per [year/month]. Payment is charged to your Apple ID account at confirmation of purchase. The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your account is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in Settings > your name > Subscriptions."
+
+TEXT: LIFETIME
+"Blob Pro Lifetime is a one-time purchase of [$PRICE], charged to your Apple ID at confirmation. It does not renew. 'Lifetime' means for as long as Blob Pro is offered in the App."
+
+TEXT: FRIEND PASS FINE PRINT (add under the Annual/Monthly text where the Friend Pass is shown)
+"The Friend Pass lets one friend co-parent your blob for free. It works only while your Pro plan is active. If Pro ends, your friend can view the shared blob for 7 days, then it freezes until you renew. Friend passes can't be sold or transferred."
+
+TEXT: GOOGLE PLAY (add when Android ships)
+"Subscriptions are billed through Google Play. You can cancel anytime in Google Play > Payments & subscriptions > Subscriptions. [Attorney: add Google Play required wording.]"

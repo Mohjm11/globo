@@ -1,0 +1,96 @@
+name: Build, test and screenshots
+
+# Runs on GitHub's free Mac. Open the run page to see the errors, the test results, and screenshots.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Pick and boot an iPhone simulator
+        id: sim
+        run: |
+          xcodebuild -version
+          UDID=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Using simulator $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build app + widget
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild build -project Globo.xcodeproj -scheme Globo \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Run unit tests
+        id: tests
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild test -project Globo.xcodeproj -scheme Globo \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
+
+      - name: Take screenshots of the app
+        id: shots
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP=$(find build/Build/Products -maxdepth 3 -name "Globo.app" | head -1)
+          BID=com.example.globo
+          mkdir -p shots
+          xcrun simctl uninstall "$UDID" "$BID" || true
+          xcrun simctl install "$UDID" "$APP"
+          # first launch: onboarding (age gate)
+          xcrun simctl launch "$UDID" "$BID"; sleep 8
+          xcrun simctl io "$UDID" screenshot shots/0-onboarding.png
+          # demo data: the 4 tabs
+          for i in 0 1 2 3; do
+            xcrun simctl launch --terminate-running-process "$UDID" "$BID" -demo -tab $i; sleep 8
+            xcrun simctl io "$UDID" screenshot "shots/tab-$i.png"
+          done
+
+      - name: Write the summary (copy errors from here)
+        if: always()
+        run: |
+          {
+            echo "## Build: ${{ steps.build.outcome }}   Tests: ${{ steps.tests.outcome }}   Screenshots: ${{ steps.shots.outcome }}"
+            echo "### Build errors (paste these to Claude)"
+            echo '```'
+            if [ -f build.log ]; then grep -E "error:" build.log | sort -u | head -60; fi
+            echo '```'
+            echo "### Test failures"
+            echo '```'
+            if [ -f test.log ]; then grep -E "error:|failed|Executed" test.log | sort -u | head -60; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: |
+            build.log
+            test.log
+            shots/
+
+      - name: Fail the run if the build failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1

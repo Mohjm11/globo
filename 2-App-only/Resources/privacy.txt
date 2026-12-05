@@ -1,0 +1,126 @@
+[DRAFT TEMPLATE: NOT LEGAL ADVICE. Have a licensed attorney review and complete every [BRACKETED] item. Before publishing, check each statement against what the shipped app actually does. Delete this line before release.]
+
+PRIVACY POLICY
+Version 2026-12-03.1   |   Effective: [DATE]
+
+1. THE SHORT VERSION
+
+- No ads. No ad IDs. No tracking across other apps or websites. We do not sell or share your data for advertising.
+- Most of what the App knows about you stays on your device: your blob, your progress, your streak.
+- Signing in is optional. We store only a sign-in ID, not your name or email.
+- Co-Parenting (the only feature that uses the cloud) is for users who passed the age check, and it uses our cloud service.
+- If you are under the minimum age, the App runs local-only: no accounts, no cloud, no Co-Parenting.
+- You can delete everything in Settings at any time.
+
+2. WHO WE ARE
+
+[COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us") is the controller of your personal data for [APP NAME] (the "App"). Contact: [SUPPORT EMAIL]. [If required: EU/UK representative and Data Protection Officer details.]
+
+3. WHAT WE COLLECT AND WHERE IT LIVES
+
+3.1 Created on your device (not sent to us)
+Your chosen language, your blob's name, outfit and colors, the words you have answered and your spaced-repetition schedule, coins, streak, widget settings and your Pro status as reported by the App Store. This is stored on your device, including a shared App Group container so the widget can work. Please don't use your real name as the blob's name.
+
+3.2 Age information
+At the start you enter a birth month and year. We use them once to decide which experience to give you. We do not store the date. We store only the result ("full" or "limited"). We also read your device's region setting to apply the right minimum age (13, or 16 in the EEA and UK). Your first answer is kept so that re-entering a different age does not change it. We also read your App Store country, where available, and apply the stricter minimum age of the two. If you are placed in limited mode, we keep a small "limited" flag in your device's Keychain. It contains no personal information and can survive uninstalling the App, so that reinstalling does not bypass the age check.
+
+3.3 Consent record
+When you accept our Terms and Privacy Policy, the App records the time, the versions you accepted, your age result, the app version and your region code. This is kept on your device so we can show what you agreed to.
+
+3.4 Sign-in (optional)
+If you sign in with Apple or Google, we store an account identifier from that provider (a random ID, not your name or email) on your device. We ask Apple not to share your name or email. Signing in is never required to play; we only ask if you tap Co-Parenting or Cloud Backup. [CONFIRM: Google may return basic profile details to the App; we do not store them.] Apple and Google handle your sign-in under their own privacy policies. If our cloud service is enabled, the sign-in token from Apple or Google is sent to it to create your account; for Sign in with Apple we also keep a revocation token on our server so we can fully disconnect your account when you delete it. Google's sign-in software may collect certain information as described in Google's policies.
+
+3.5 Purchases
+Payments are processed entirely by Apple. We never see your card or payment details. The App learns only whether Blob Pro is active and when it ends, using Apple's StoreKit on your device.
+
+3.6 Co-Parenting (only if you use it)
+If you host or join a shared blob, the following is stored on our cloud service (hosted by Supabase) and is linked to your sign-in ID:
+- the link between Host and Guest (their account identifiers) and its status;
+- the invite code and its expiry (the invite lookup record contains no personal data);
+- the shared blob's name, outfit, colors, coins and answer counts per person, streak and last-answered time;
+- the time and type of the last preset nudge;
+- the date the Host's Pro plan ends (so the Guest's device can work out access);
+- if you allow notifications, a push-notification device token so a friend's nudge can reach you;
+- short-lived technical records, such as your recent invite-code attempts (kept about 10 minutes to stop guessing).
+The Host and Guest can see this shared information. [ATTORNEY/OWNER: state our access policy for this data, for example: our staff do not browse it and access it only for support, security or legal reasons.] Our cloud service rejects any access except by the two people in the link.
+
+3.7 Diagnostics
+We do not include third-party analytics or crash-reporting software. If you choose to share analytics or crash data with app developers in your iOS settings, Apple may give us aggregated, non-identifying reports.
+
+3.8 Audio and speech
+Pronunciation uses your device's built-in speech voices. We do not record or send audio.
+
+3.9 Support
+If you email us, we receive your email address and message and use them to reply.
+
+4. WHAT WE DO NOT DO
+
+We do not show ads, use advertising identifiers, track you across apps or sites, collect your precise location, build advertising profiles, sell personal data, or make automated decisions that have legal effects on you.
+
+5. HOW WE USE DATA AND OUR LEGAL BASES
+
+- To provide the App and the features you use (contract).
+- To apply age rules and keep records of consent (legal obligation, and our legitimate interest in complying with the law).
+- To run Co-Parenting and keep it safe, and to prevent misuse of Friend Passes (contract and legitimate interests).
+- To answer support requests (legitimate interests, or contract).
+- Where the law requires consent, we ask for it and you can withdraw it at any time.
+
+6. WHO WE SHARE DATA WITH
+
+- Apple (App Store purchases, Sign in with Apple, push notifications).
+- Supabase, our cloud service provider, which hosts Co-Parenting data on our behalf.
+- Google, if you choose Google sign-in.
+- Your Co-Parenting partner, limited to the shared blob information in section 3.6.
+- Authorities or courts, if the law requires.
+- A buyer of our business, if we are sold, with the same protections.
+We do not sell your personal data, and we do not share it for cross-context behavioral advertising.
+
+7. INTERNATIONAL TRANSFERS
+
+Apple and Google may process data in countries outside your own. Where required, transfers rely on appropriate safeguards such as Standard Contractual Clauses or an adequacy decision. [ATTORNEY: confirm.]
+
+8. HOW LONG WE KEEP DATA
+
+- On-device data stays until you delete it in the App or uninstall the App.
+- Uninstalling does not delete your cloud data. Use "Delete My Account & All Data" first.
+- Co-Parenting records stay while the link exists. A frozen link may be kept for up to 180 days, then may be deleted.
+- Invite code records expire within 30 minutes.
+- Support emails are kept for [12 months] unless needed longer for legal reasons.
+
+9. YOUR RIGHTS
+
+Depending on where you live, you may have the right to access, correct, delete, restrict or object to our use of your data, to receive a copy (portability), to withdraw consent, and to complain to your data protection authority.
+
+California and other US states: you may have the right to know, delete and correct your personal information and to opt out of sale or sharing. We do not sell or share personal information for advertising. We will not discriminate against you for using your rights.
+
+Most data is on your device, so the fastest way to use your right to delete is Settings > "Delete My Account & All Data". For anything else, email [SUPPORT EMAIL]. We may need to verify your identity. You may use an authorized agent where the law allows.
+
+10. CHILDREN
+
+10.1 If you are under the minimum age (13, or 16 in the EEA and UK), the App runs in limited, local-only mode. There is no sign-in, no Co-Parenting and no cloud storage. Nothing about you leaves your device. We do not knowingly collect personal information from children under 13 (or under 16 where that is the local age), and we ask parents or guardians to read these documents with a child.
+
+10.2 If you believe a child has used the full App by giving a false age, contact [SUPPORT EMAIL] and we will help delete the data.
+
+10.3 Teens (from the minimum age up to 17) can use Co-Parenting only after the Host approves them. There is no chat, no search and no public profile; the only messages are preset nudges.
+
+10.4 Purchases are handled by Apple. Parents can use Apple's Family Sharing and Ask to Buy controls.
+
+[ATTORNEY: confirm we are not in the App Store Kids Category, and check US state laws for teens and any EU member-state rules.]
+
+11. SECURITY
+
+Your data is protected by your device's security and by encrypted connections to our cloud service, and access to Co-Parenting data is limited to the two people in a link. No system is perfectly secure, so please protect your device and sign-in accounts.
+
+12. DELETING YOUR ACCOUNT AND DATA
+
+Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. [CONFIRM once built: it also deletes your Co-Parenting records in iCloud and revokes Sign in with Apple access.] Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
+
+13. CHANGES TO THIS POLICY
+
+We may update this policy. For material changes we will show the new version in the App and ask you to agree again. The App records the version you accepted and when.
+
+14. CONTACT
+
+[COMPANY LEGAL NAME]
+[COMPANY ADDRESS]
+[SUPPORT EMAIL]

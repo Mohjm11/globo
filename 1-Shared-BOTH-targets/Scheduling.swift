@@ -1,0 +1,207 @@
+//  Scheduling.swift
+//  Ask slots (free: 3/day, Pro: custom interval), contextual question picking
+//  with SM-2, and the blob's mood from how long you've ignored it.
+//  Target membership: App + Widget.
+
+import Foundation
+import WidgetKit
+
+// MARK: - Slots
+
+struct Slot: Equatable {
+    let id: String
+    let start: Date
+    let end: Date
+}
+
+enum SlotScheduler {
+    /// Free tier: morning / midday / evening.
+    static let freeStartHours = [8, 13, 19]
+
+    static func slots(on day: Date, state: SharedState, isPro: Bool,
+                      calendar: Calendar = .current) -> [Slot] {
+        let dayStart = calendar.startOfDay(for: day)
+        let c = calendar.dateComponents([.year, .month, .day], from: dayStart)
+
+        var starts: [Int]
+        let hardEnd: Int
+        if isPro {
+            let interval = max(15, state.askIntervalMinutes)
+            hardEnd = state.activeEndHour * 60
+            starts = []
+            var m = state.activeStartHour * 60
+            while m < hardEnd { starts.append(m); m += interval }
+        } else {
+            starts = freeStartHours.map { $0 * 60 }
+            hardEnd = 24 * 60 - 1
+        }
+
+        func date(_ minutes: Int) -> Date {
+            calendar.date(byAdding: .minute, value: minutes, to: dayStart) ?? dayStart
+        }
+        return starts.enumerated().map { i, m in
+            let end = i + 1 < starts.count ? starts[i + 1] : hardEnd
+            let id = String(format: "%04d%02d%02d-%04d", c.year ?? 0, c.month ?? 0, c.day ?? 0, m)
+            return Slot(id: id, start: date(m), end: date(end))
+        }
+    }
+
+    static func current(at date: Date, state: SharedState, isPro: Bool) -> Slot? {
+        slots(on: date, state: state, isPro: isPro).first { $0.start <= date && date < $0.end }
+    }
+
+    static func nextStart(after date: Date, state: SharedState, isPro: Bool,
+                          calendar: Calendar = .current) -> Date? {
+        for offset in 0...2 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { continue }
+            if let next = slots(on: day, state: state, isPro: isPro).first(where: { $0.start > date }) {
+                return next.start
+            }
+        }
+        return nil
+    }
+
+    /// Start and end instants of slots in the next `window` seconds (timeline entry dates).
+    static func boundaries(after date: Date, within window: TimeInterval,
+                           state: SharedState, isPro: Bool,
+                           calendar: Calendar = .current) -> [Date] {
+        let limit = date.addingTimeInterval(window)
+        var out: [Date] = []
+        for offset in 0...1 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { continue }
+            for s in slots(on: day, state: state, isPro: isPro) {
+                for d in [s.start, s.end] where d > date && d <= limit { out.append(d) }
+            }
+        }
+        return out
+    }
+}
+
+// MARK: - Questions
+
+struct Question: Equatable {
+    let slotID: String
+    let cardID: String
+    let prompt: String
+    let reading: String?
+    let choices: [String]
+    let correctIndex: Int
+    let isNew: Bool
+}
+
+enum QuestionEngine {
+    /// Pure and deterministic for (slot, state): rebuilding the timeline never reshuffles a question.
+    static func question(slot: Slot, language: AppLanguage, state: SharedState) -> Question? {
+        let pool = VocabLibrary.shared.entries(for: language)
+        guard pool.count >= 3 else { return nil }
+
+        let now = slot.start
+        let context = TimeContext(date: now).rawValue
+        var rng = SeededRNG(seed: StableHash.fnv1a(slot.id))
+
+        func fits(_ e: VocabEntry) -> Bool { e.contexts.contains(context) || e.contexts.contains("any") }
+        func isDue(_ e: VocabEntry) -> Bool { (state.cards[e.id]?.due ?? .distantFuture) <= now }
+        func isNew(_ e: VocabEntry) -> Bool { state.cards[e.id] == nil }
+        func dueDate(_ e: VocabEntry) -> Date { state.cards[e.id]?.due ?? .distantPast }
+
+        // Priority: due & in-context, new & in-context, any due, any new, soonest-due.
+        let buckets: [[VocabEntry]] = [
+            pool.filter { isDue($0) && fits($0) },
+            pool.filter { isNew($0) && fits($0) },
+            pool.filter { isDue($0) },
+            pool.filter { isNew($0) },
+            pool,
+        ]
+        guard let bucket = buckets.first(where: { !$0.isEmpty }) else { return nil }
+        let sorted = bucket.sorted { (dueDate($0), $0.id) < (dueDate($1), $1.id) }
+        let target = sorted[Int.random(in: 0..<min(3, sorted.count), using: &rng)]
+
+        // Two distractors, preferring the same category.
+        let others = pool.filter { $0.id != target.id && $0.meaning != target.meaning }
+        let sameCategory = others.filter { $0.category == target.category }.shuffled(using: &rng)
+        let rest = others.filter { $0.category != target.category }.shuffled(using: &rng)
+        let distractors = Array((sameCategory + rest).prefix(2))
+
+        let options = ([target] + distractors).shuffled(using: &rng)
+        guard let correct = options.firstIndex(of: target) else { return nil }
+
+        return Question(slotID: slot.id, cardID: target.id, prompt: target.text,
+                        reading: target.reading, choices: options.map(\.meaning),
+                        correctIndex: correct, isNew: isNew(target))
+    }
+}
+
+// MARK: - Mood (Tamagotchi stakes)
+
+enum MoodResolver {
+    static func hoursSinceCare(_ state: SharedState, at date: Date) -> Double {
+        let ref = state.lastAnsweredAt ?? state.createdAt
+        return max(0, date.timeIntervalSince(ref) / 3600)
+    }
+
+    static func mood(_ state: SharedState, at date: Date) -> BlobMood {
+        if let fb = state.feedback, date >= fb.answeredAt, date < fb.endsAt {
+            return fb.wasCorrect ? .happy : .sad
+        }
+        switch hoursSinceCare(state, at: date) {
+        case ..<8: return .idle
+        case ..<16: return .sleepy
+        default: return .sad
+        }
+    }
+
+    /// 0...1, fades over 24 hours without an answer.
+    static func energy(_ state: SharedState, at date: Date) -> Double {
+        max(0, 1 - hoursSinceCare(state, at: date) / 24)
+    }
+}
+
+// MARK: - Revive (free: 1 per week, Pro: unlimited)
+
+enum ReviveEngine {
+    static let freeCooldown: TimeInterval = 7 * 86_400
+
+    static func canRevive(_ s: SharedState, isPro: Bool, now: Date = .now) -> Bool {
+        guard MoodResolver.hoursSinceCare(s, at: now) >= 8 else { return false }
+        if isPro { return true }
+        guard let last = s.lastReviveAt else { return true }
+        return now.timeIntervalSince(last) >= freeCooldown
+    }
+
+    static func nextFreeRevive(_ s: SharedState) -> Date? {
+        s.lastReviveAt?.addingTimeInterval(freeCooldown)
+    }
+
+    static func revive(now: Date = .now) {
+        SharedStore.mutate {
+            $0.lastAnsweredAt = now
+            $0.lastReviveAt = now
+            $0.feedback = nil
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+// MARK: - Mood of the shared (Together) blob
+
+extension MoodResolver {
+    static func hoursSinceCare(_ t: TogetherState, at date: Date) -> Double {
+        max(0, date.timeIntervalSince(t.lastAnsweredAt ?? t.createdAt) / 3600)
+    }
+
+    static func mood(together t: TogetherState, at date: Date) -> BlobMood {
+        if let fb = t.feedback, date >= fb.answeredAt, date < fb.endsAt {
+            return fb.wasCorrect ? .happy : .sad
+        }
+        if t.mode == .frozen || t.mode == .readOnly { return .idle }   // nothing decays while frozen
+        switch hoursSinceCare(t, at: date) {
+        case ..<8: return .idle
+        case ..<16: return .sleepy
+        default: return .sad
+        }
+    }
+
+    static func energy(together t: TogetherState, at date: Date) -> Double {
+        max(0, 1 - hoursSinceCare(t, at: date) / 24)
+    }
+}
