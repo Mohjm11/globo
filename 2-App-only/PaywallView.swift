@@ -120,6 +120,7 @@ struct PaywallView: View {
         default:
             return showFriendPass ? "One Pro plan, two blob parents. Your friend never pays."
                                   : "Everything your blob can do, unlocked."
+        }
     }
 
     // MARK: Perks
