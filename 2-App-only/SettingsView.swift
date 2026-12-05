@@ -42,8 +42,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Blob Pro") {
-                    Button(store.isPro ? "You're on Blob Pro" : "Upgrade to Pro") { sheet = .paywall(.general) }
+                Section("Blobo Pro") {
+                    Button(store.isPro ? "You're on Blobo Pro" : "Upgrade to Pro") { sheet = .paywall(.general) }
                     RestorePurchasesButton(message: $message)
                     Button("Manage subscription") { manageSubscriptions = true }
                 }
@@ -101,7 +101,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Languages")
                 } footer: {
-                    Text("Add another Blob widget, long-press it > Edit Widget > Blob, and pick which blob it shows.")
+                    Text("Add another Blobo widget, long-press it > Edit Widget > Blob, and pick which blob it shows.")
                 }
 
                 if app.socialFeaturesEnabled {
@@ -157,7 +157,7 @@ struct SettingsView: View {
             } message: {
                 Text("This can't be undone. An active subscription isn't canceled automatically; manage it in your Apple ID settings.")
             }
-            .alert("Blob", isPresented: Binding(get: { message != nil },
+            .alert("Blobo", isPresented: Binding(get: { message != nil },
                                                 set: { if !$0 { message = nil } })) {
                 Button("OK") {}
             } message: { Text(message ?? "") }

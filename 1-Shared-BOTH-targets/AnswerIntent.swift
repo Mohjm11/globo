@@ -32,7 +32,7 @@ enum BlobChoice: String, AppEnum {
 }
 
 struct BlobWidgetConfigIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "Your Blob"
+    static let title: LocalizedStringResource = "Blobo Widget"
     static let description = IntentDescription("Choose how your blob looks and which blob to show.")
 
     @Parameter(title: "Theme", default: .pastel)

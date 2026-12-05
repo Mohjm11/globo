@@ -1,4 +1,4 @@
-# NO MAC? Build Globo for FREE on GitHub (from Windows)
+# NO MAC? Build Blobo for FREE on GitHub (from Windows)
 
 GitHub lends a free Mac to public projects. It builds your app, runs the tests, and takes
 screenshots, and you read the result in your web browser. No Xcode, no Mac, no cost.

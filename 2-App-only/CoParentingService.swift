@@ -50,8 +50,8 @@ enum CoParentingError: Error, LocalizedError, Equatable {
         case .alreadyClaimed: "That invite has already been used."
         case .isHost: "You can't join your own invite."
         case .alreadyInLink: "You're already co-parenting a blob. Leave it first to join another."
-        case .hostProLapsed: "Your friend's Blob Pro isn't active right now."
-        case .hostNotPro: "Blob Pro is needed to host a shared blob."
+        case .hostProLapsed: "Your friend's Blobo Pro isn't active right now."
+        case .hostNotPro: "Blobo Pro is needed to host a shared blob."
         case .slotInUse: "You already have an invite or a friend linked."
         case .cooldown: "You can invite a new friend 7 days after the last one left."
         case .notActive: "The shared blob isn't active right now."
@@ -301,7 +301,7 @@ final class CoParentingStore {
                 guard var t = s.together, t.mode != .detachedSolo else { return }
                 t.linkID = nil
                 t.mode = .readOnly
-                t.note = "This shared blob ended. Open Blob to keep a copy."
+                t.note = "This shared blob ended. Open Blobo to keep a copy."
                 s.together = t
             }
             WidgetCenter.shared.reloadAllTimelines()
@@ -316,11 +316,11 @@ final class CoParentingStore {
             mode = .active
         case .graceReadOnly(let until):
             mode = .readOnly
-            note = isHost ? "Renew Blob Pro to keep co-parenting."
-                          : "Your friend's Blob Pro ended. View only until \(until.formatted(date: .abbreviated, time: .omitted))."
+            note = isHost ? "Renew Blobo Pro to keep co-parenting."
+                          : "Your friend's Blobo Pro ended. View only until \(until.formatted(date: .abbreviated, time: .omitted))."
         case .frozen:
             mode = .frozen
-            note = isHost ? "Frozen. Renew Blob Pro to unfreeze." : "Frozen until your friend renews Blob Pro."
+            note = isHost ? "Frozen. Renew Blobo Pro to unfreeze." : "Frozen until your friend renews Blobo Pro."
         default:
             return   // invite pending / awaiting approval: nothing to play yet
         }

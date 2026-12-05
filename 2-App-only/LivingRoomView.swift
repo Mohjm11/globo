@@ -115,7 +115,7 @@ struct LivingRoomView: View {
             Button { sheet = .paywall(.general) } label: {
                 Image(systemName: store.isPro ? "sparkles" : "crown.fill")
             }
-            .accessibilityLabel(store.isPro ? "Blob Pro" : "Upgrade to Blob Pro")
+            .accessibilityLabel(store.isPro ? "Blobo Pro" : "Upgrade to Blobo Pro")
             Button { sheet = .settings } label: { Image(systemName: "gearshape.fill") }
                 .accessibilityLabel("Settings")
         }
@@ -145,7 +145,7 @@ struct LivingRoomView: View {
                 .background(.ultraThinMaterial, in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Latest word \(entry.text), \(entry.meaning). \(store.isPro ? "Tap to hear it." : "Pronunciation is a Blob Pro feature.")")
+            .accessibilityLabel("Latest word \(entry.text), \(entry.meaning). \(store.isPro ? "Tap to hear it." : "Pronunciation is a Blobo Pro feature.")")
         }
     }
 

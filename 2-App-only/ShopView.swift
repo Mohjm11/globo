@@ -1,5 +1,5 @@
 //  ShopView.swift
-//  Boutique: spend coins on outfits, see locked Blob Pro items next to free ones, equip rooms.
+//  Boutique: spend coins on outfits, see locked Blobo Pro items next to free ones, equip rooms.
 //  Target membership: App only.
 
 import SwiftUI
@@ -91,7 +91,7 @@ struct ShopView: View {
     private func status(_ item: ShopItem, owned: Bool, equipped: Bool) -> String {
         if equipped { return "Equipped" }
         if owned { return "Equip" }
-        if item.proOnly { return "Blob Pro" }
+        if item.proOnly { return "Blobo Pro" }
         return "\(item.price) coins"
     }
 

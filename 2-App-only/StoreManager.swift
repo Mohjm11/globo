@@ -30,7 +30,7 @@ enum RestoreOutcome {
 
     var message: String {
         switch self {
-        case .restored: "Welcome back! Blob Pro has been restored."
+        case .restored: "Welcome back! Blobo Pro has been restored."
         case .nothingToRestore: "We couldn't find any previous purchases for this Apple ID."
         case .failed(let m): "Restore failed: \(m)"
         }

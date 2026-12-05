@@ -1,4 +1,4 @@
-# Blob: Data Schema
+# Blobo: Data Schema
 
 Local-first. Solo play never touches a server. Only Co-Parenting uses the cloud (CloudKit, $0).
 "Status" below says what exists in code today vs. what is still planned.

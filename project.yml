@@ -29,14 +29,14 @@ targets:
     info:
       path: GeneratedInfo/App-Info.plist
       properties:
-        CFBundleDisplayName: Globo
+        CFBundleDisplayName: Blobo
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.blobo
         PRODUCT_MODULE_NAME: BlobApp
         GENERATE_INFOPLIST_FILE: NO
         # For a real device / TestFlight build, add entitlements (App Groups, Sign in with Apple, Push)
@@ -51,12 +51,12 @@ targets:
     info:
       path: GeneratedInfo/Widget-Info.plist
       properties:
-        CFBundleDisplayName: Globo Widget
+        CFBundleDisplayName: Blobo Widget
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.blobo.widget
         GENERATE_INFOPLIST_FILE: NO
 
   GloboTests:
@@ -68,7 +68,7 @@ targets:
       - target: Globo
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.globo.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.blobo.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

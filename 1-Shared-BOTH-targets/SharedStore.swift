@@ -9,7 +9,7 @@ import WidgetKit
 
 enum SharedConfig {
     /// TODO: replace with your real App Group ID (the same one in both targets' capabilities).
-    static let appGroupID = "group.com.example.blobapp"
+    static let appGroupID = "group.com.example.blobo"
     static let proCacheKey = "isPro"
 }
 

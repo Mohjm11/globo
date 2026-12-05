@@ -1,4 +1,4 @@
-BLOB APP: RUNNING TO-DO LIST
+BLOBO APP: RUNNING TO-DO LIST
 [x] done   [ ] open   (YOU) = only you can do it   (NEXT) = code I can do next
 Last updated: Co-Parenting backend + 4-tab app + Passport/Speed Feed + multi-blob widgets
 

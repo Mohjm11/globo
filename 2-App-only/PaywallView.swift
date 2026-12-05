@@ -1,5 +1,5 @@
 //  PaywallView.swift
-//  Blob Pro paywall: "Invite Your Best Friend for FREE" hook, plan cards,
+//  Blobo Pro paywall: "Invite Your Best Friend for FREE" hook, plan cards,
 //  Restore Purchases, and auto-renewal disclosure.
 //  Target membership: App only.
 
@@ -73,7 +73,7 @@ struct PaywallView: View {
         .foregroundStyle(Theme.Palette.espresso)
         .sheet(item: $legal) { PolicyView(kind: $0) }
         .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
-        .alert("Blob Pro", isPresented: Binding(get: { message != nil },
+        .alert("Blobo Pro", isPresented: Binding(get: { message != nil },
                                                 set: { if !$0 { message = nil } })) {
             Button("OK") {}
         } message: { Text(message ?? "") }
@@ -105,9 +105,9 @@ struct PaywallView: View {
     }
 
     private var headline: String {
-        if store.isPro { return "You're on Blob Pro" }
+        if store.isPro { return "You're on Blobo Pro" }
         if showFriendPass { return "Upgrade to Pro & Invite Your Best Friend for FREE" }
-        return "Unlock Blob Pro"
+        return "Unlock Blobo Pro"
     }
 
     private var subhead: String {
@@ -316,7 +316,7 @@ struct PaywallView: View {
             return "Subscriptions renew automatically until canceled. Manage or cancel anytime in your device's Apple ID subscription settings."
         }
         if selected == .lifetime {
-            return "Blob Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
+            return "Blobo Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
         }
         let period = selected == .annual ? "year" : "month"
         let trial = (selected == .annual && store.annualTrialEligible) ? store.trialLength(p) : nil

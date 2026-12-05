@@ -7,10 +7,10 @@ import SwiftUI
 struct AddToHomeGuideView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step = 0
-    private let titles = ["Touch and hold", "Tap + and find Blob", "Pick a size, add it"]
+    private let titles = ["Touch and hold", "Tap + and find Blobo", "Pick a size, add it"]
     private let captions = [
         "Press an empty spot on your Home Screen until the icons wiggle.",
-        "Tap the + button at the top, then search for Blob.",
+        "Tap the + button at the top, then search for Blobo.",
         "Choose small, medium or large. Long-press the widget later to pick a theme or which blob it shows.",
     ]
 
@@ -77,7 +77,7 @@ struct AddToHomeGuideView: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                Text("Blob").font(Theme.Typography.bubble)
+                Text("Blobo").font(Theme.Typography.bubble)
                 Spacer()
             }
             .padding(10)

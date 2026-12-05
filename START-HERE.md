@@ -1,6 +1,6 @@
 > **No Mac? Read START-HERE-NO-MAC.md instead. It builds the app for free on GitHub from Windows.**
 
-# START HERE: getting Globo running (simple version)
+# START HERE: getting Blobo running (simple version)
 
 You need a Mac with Xcode (free from the Mac App Store). Do the steps in order and stop at each
 "CHECK". Don't skip ahead to the cloud stuff until the app runs.
@@ -12,7 +12,7 @@ You need a Mac with Xcode (free from the Mac App Store). Do the steps in order a
 1. Open Xcode. Choose **File > New > Project > iOS > App**.
    - Product Name: `Globo`
    - Interface: **SwiftUI**. Language: **Swift**.
-   - Organization Identifier: something like `com.yourname`. (Your bundle ID becomes `com.yourname.Globo`.)
+   - Organization Identifier: something like `com.yourname`. Set the app bundle ID to `com.yourname.blobo` and the widget bundle ID to `com.yourname.blobo.widget`. Set the display names to **Blobo** and **Blobo Widget**, respectively.
    - Save it somewhere easy (Desktop is fine).
 2. In the left panel, **delete** `ContentView.swift` and `GloboApp.swift` (choose "Move to Trash").
 3. Click the blue project icon > select the **Globo** target > **General** > set
@@ -57,12 +57,12 @@ You need a paid Apple Developer account ($99/year) for these. Sign in at
 (blue project icon > each target > **Signing & Capabilities** > Team).
 
 1. **Globo** target > Signing & Capabilities > **+ Capability**:
-   - **App Groups** > press + > name it `group.com.yourname.globo`
+   - **App Groups** > press + > name it `group.com.yourname.blobo`
    - **Sign in with Apple**
    - **Push Notifications**
 2. **GloboWidget** target > + Capability > **App Groups** > tick the **same** group.
 3. Open `1-Shared-BOTH-targets/SharedStore.swift` and change this line to your group name:
-   `static let appGroupID = "group.com.yourname.globo"`
+   `static let appGroupID = "group.com.yourname.blobo"`
 
 CHECK: both targets show the same App Group with a tick.
 
@@ -90,7 +90,7 @@ CHECK: both schemes say "Build Succeeded".
 2. Walk through the app: birthday > agree box > pick a language > adopt your blob.
 3. Try the 4 tabs: Living Room (poke, drag a snack onto the blob), Boutique, Passport (Practice and Speed Feed),
    Share.
-4. Add the widget: long-press the Home Screen > **+** > search "Blob" > add it. Tap an answer.
+4. Add the widget: long-press the Home Screen > **+** > search "Blobo" > add it. Tap an answer.
    The widget's setup guide is also inside the app (Living Room).
 
 CHECK: you can answer a question on the widget and your streak/coins go up in the app.
@@ -101,7 +101,7 @@ Tell me what looks wrong (screenshots help a lot).
 ---------------------------------------------------------------------------
 
 1. In `2-App-only/StoreManager.swift` change the 3 product IDs from `com.example.blobapp...`
-   to `com.yourname.globo.pro.annual`, `.monthly`, `.lifetime`.
+   to `com.yourname.blobo.pro.annual`, `.monthly`, `.lifetime`.
 2. Do the same in `2-App-only/Resources/Blob.storekit`.
 3. In Xcode: **Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration** > pick `Blob.storekit`.
 4. Run the app and try buying on the paywall (it's fake money in the simulator).
@@ -135,6 +135,5 @@ You do NOT need to send me any keys. Paste them only into Xcode / Supabase yours
 Copy the exact error or take a screenshot and paste it to me. I'll fix the code.
 
 Small things you may notice:
-- Tests: `4-Tests/CoreLogicTests.swift` says `@testable import BlobApp`. Change `BlobApp` to `Globo`
-  (File > New > Target > Unit Testing Bundle first, then add this file to it).
-- The in-app name still says "Blob". That's easy to rename later.
+- Tests: Add `4-Tests/CoreLogicTests.swift` to the `GloboTests` unit test target. Set the
+  `Globo` target's Product Module Name to `BlobApp` to match the test import.

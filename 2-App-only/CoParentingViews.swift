@@ -42,8 +42,8 @@ struct CoParentStatusCard: View {
         case .invitePending: return "Invite sent. Waiting for your friend to enter the code."
         case .awaitingApproval: return coStore.role == .host ? "A friend entered your code. Tap Open to accept." : "Waiting for your friend to accept."
         case .active: return "You're co-parenting \(coStore.blob?.name ?? "a blob"). Streak \(coStore.blob?.streak ?? 0)."
-        case .graceReadOnly: return "View only for now. Blob Pro needs renewing."
-        case .frozen: return "Frozen until Blob Pro is renewed."
+        case .graceReadOnly: return "View only for now. Blobo Pro needs renewing."
+        case .frozen: return "Frozen until Blobo Pro is renewed."
         default: return "Tap Open to see your shared blob."
         }
     }
@@ -183,7 +183,7 @@ struct CoParentingHubView: View {
                     .font(.system(size: 44, weight: .bold, design: .rounded)).tracking(6)
                 Text("Expires in \(Text(expires, style: .timer))").font(Theme.Typography.caption)
                 if let code = link.invite?.code {
-                    ShareLink(item: "Join my blob! Open Blob > Co-Parenting > enter code \(code). It's free for you. (Valid 30 minutes)") {
+                    ShareLink(item: "Join my blob! Open Blobo > Co-Parenting > enter code \(code). It's free for you. (Valid 30 minutes)") {
                         Label("Share invite", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(fill: Theme.Palette.butter))
@@ -256,7 +256,7 @@ struct CoParentingHubView: View {
                                 .font(Theme.Typography.caption)
                         }
                     }
-                    Text("Add a Blob widget and choose “Our blob” to answer words together.")
+                    Text("Add a Blobo widget and choose “Our blob” to answer words together.")
                         .font(Theme.Typography.fine).opacity(0.7).multilineTextAlignment(.center)
                 }
                 .cardStyle()
@@ -296,18 +296,18 @@ struct CoParentingHubView: View {
         switch status {
         case .graceReadOnly(let until):
             VStack(spacing: 8) {
-                Text(isHost ? "Your Blob Pro ended" : "Your friend's Blob Pro ended").font(Theme.Typography.bubble)
+                Text(isHost ? "Your Blobo Pro ended" : "Your friend's Blobo Pro ended").font(Theme.Typography.bubble)
                 Text("View only until \(until.formatted(date: .abbreviated, time: .omitted)). Then the blob freezes until Pro is renewed.")
                     .font(Theme.Typography.caption).multilineTextAlignment(.center)
-                if isHost { Button("Renew Blob Pro") { showPaywall = true }.buttonStyle(PillButtonStyle(fill: Theme.Palette.honey)) }
+                if isHost { Button("Renew Blobo Pro") { showPaywall = true }.buttonStyle(PillButtonStyle(fill: Theme.Palette.honey)) }
             }
             .cardStyle()
         case .frozen:
             VStack(spacing: 8) {
                 Text("Frozen").font(Theme.Typography.bubble)
-                Text(isHost ? "Renew Blob Pro and everything resumes automatically." : "It resumes automatically when your friend renews Blob Pro.")
+                Text(isHost ? "Renew Blobo Pro and everything resumes automatically." : "It resumes automatically when your friend renews Blobo Pro.")
                     .font(Theme.Typography.caption).multilineTextAlignment(.center)
-                if isHost { Button("Renew Blob Pro") { showPaywall = true }.buttonStyle(PillButtonStyle(fill: Theme.Palette.honey)) }
+                if isHost { Button("Renew Blobo Pro") { showPaywall = true }.buttonStyle(PillButtonStyle(fill: Theme.Palette.honey)) }
             }
             .cardStyle()
         default:
