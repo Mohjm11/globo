@@ -205,7 +205,9 @@ struct ConsentView: View {
                     .font(Theme.Typography.vocab)
                     .tint(Theme.Palette.beretRed)
                     .environment(\.openURL, OpenURLAction { url in
-                        sheet = (url.host == "privacy") ? .privacy : .terms
+                        guard url.scheme == "blob", let host = url.host,
+                              let kind = PolicyKind(rawValue: host) else { return .systemAction }
+                        sheet = kind
                         return .handled
                     })
             }
@@ -228,7 +230,7 @@ enum PolicyKind: String, Identifiable {
     var version: String { self == .terms ? LegalVersion.terms : LegalVersion.privacy }
     var resourceName: String { rawValue }   // terms.txt / privacy.txt in the app bundle
 
-    /// Loads the bundled draft (Resources/terms.txt, privacy.txt). Hosted copies should match.
+    /// Loads the bundled policy (Resources/terms.txt, privacy.txt). Hosted copies should match.
     var body: String {
         if let url = Bundle.main.url(forResource: resourceName, withExtension: "txt"),
            let text = try? String(contentsOf: url, encoding: .utf8) {
@@ -270,7 +272,7 @@ struct SetupView: View {
             Text("Choose your language").font(Theme.Typography.title)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                ForEach(AppLanguage.allCases) { lang in
+                ForEach(AppLanguage.allCases.filter { $0.isAvailable }) { lang in
                     languageCard(lang)
                 }
             }
@@ -324,7 +326,6 @@ struct SetupView: View {
     private func languageCard(_ lang: AppLanguage) -> some View {
         let selected = language == lang
         return Button {
-            guard lang.isAvailable else { return }
             language = lang
             outfit = lang.outfits.first ?? .none
             Haptics.squish()
@@ -332,19 +333,14 @@ struct SetupView: View {
             VStack(spacing: 4) {
                 Text(lang.greeting).font(Theme.Typography.bubble)
                 Text(lang.displayName).font(Theme.Typography.caption)
-                if !lang.isAvailable {
-                    Text("Coming soon").font(Theme.Typography.fine).opacity(0.7)
-                }
             }
             .frame(maxWidth: .infinity, minHeight: 74)
             .background(selected ? Theme.Palette.sage : Theme.Palette.cream,
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(Theme.Palette.espresso.opacity(selected ? 0.8 : 0.1), lineWidth: selected ? 2 : 1))
-            .opacity(lang.isAvailable ? 1 : 0.5)
         }
         .buttonStyle(.plain)
-        .disabled(!lang.isAvailable)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

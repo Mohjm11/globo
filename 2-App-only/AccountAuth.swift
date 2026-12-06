@@ -1,6 +1,6 @@
 //  AccountAuth.swift
 //  Lazy sign-in: nothing asks for an account at launch. The modal appears only when the user taps
-//  Co-Parenting or Cloud Backup. Sign in with Apple and Continue with Google are shown with identical
+//  Co-Parenting. Sign in with Apple and Continue with Google are shown with identical
 //  size, shape and prominence (Apple Guideline 4.8). Tokens are exchanged with Supabase so iOS and Android
 //  friends share one account system. Also: account deletion that wipes cloud data first, then local data.
 //  Target membership: App only.
@@ -103,27 +103,7 @@ extension AppState {
 
 // MARK: - Lazy sign-in modal
 
-enum SignInReason {
-    case coParenting, cloudBackup
-
-    var title: String {
-        switch self {
-        case .coParenting: "Sign in to co-parent"
-        case .cloudBackup: "Sign in to back up"
-        }
-    }
-    var message: String {
-        switch self {
-        case .coParenting:
-            "Sign in once to raise a blob with a friend, on iPhone or Android. Joining a friend's invite is always free."
-        case .cloudBackup:
-            "Sign in to keep your blob safe in the cloud."
-        }
-    }
-}
-
 struct SignInSheet: View {
-    let reason: SignInReason
     var onSignedIn: () -> Void = {}
 
     @Environment(AppState.self) private var app
@@ -135,8 +115,8 @@ struct SignInSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(reason.title).font(Theme.Typography.title)
-            Text(reason.message)
+            Text("Sign in to co-parent").font(Theme.Typography.title)
+            Text("Sign in once to raise a blob with a friend, on iPhone or Android. Joining a friend's invite is always free.")
                 .font(Theme.Typography.vocab)
                 .multilineTextAlignment(.center)
             Text("We only keep a sign-in ID, never your name or email.")

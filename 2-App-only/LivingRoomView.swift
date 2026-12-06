@@ -1,7 +1,7 @@
 //  LivingRoomView.swift
 //  Tab 1: poke the blob, drag cultural snacks to feed it, tap to hear the latest widget word,
 //  Co-Parenting status + Nudge Friend, and the 3-step "Add to Home Screen" guide.
-//  Sign-in is only requested lazily (Co-Parenting / Cloud Backup).
+//  Sign-in is only requested lazily (Co-Parenting).
 //  Target membership: App only.
 
 import SwiftUI
@@ -9,7 +9,7 @@ import SwiftUI
 private enum LivingSheet: Identifiable {
     case settings, coParenting, guide
     case paywall(PaywallTrigger)
-    case signIn(SignInReason)
+    case signIn
 
     var id: String {
         switch self {
@@ -17,7 +17,7 @@ private enum LivingSheet: Identifiable {
         case .coParenting: "coParenting"
         case .guide: "guide"
         case .paywall(let t): "paywall-\(t)"
-        case .signIn(let r): "signin-\(r)"
+        case .signIn: "signin"
         }
     }
 }
@@ -234,7 +234,7 @@ struct LivingRoomView: View {
     /// Lazy auth: sign-in appears only now. Joining a friend's invite works for free users,
     /// so the hub itself isn't Pro-gated (only hosting is).
     private func coParentTapped() {
-        sheet = app.account == nil ? .signIn(.coParenting) : .coParenting
+        sheet = app.account == nil ? .signIn : .coParenting
     }
 
     @ViewBuilder
@@ -244,10 +244,10 @@ struct LivingRoomView: View {
         case .coParenting: CoParentingHubView()
         case .guide: AddToHomeGuideView()
         case .paywall(let trigger): PaywallView(trigger: trigger)
-        case .signIn(let reason):
-            SignInSheet(reason: reason) {
+        case .signIn:
+            SignInSheet {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    if reason == .coParenting { self.sheet = .coParenting }
+                    self.sheet = .coParenting
                 }
             }
         }

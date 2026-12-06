@@ -23,7 +23,10 @@ struct RestorePurchasesButton: View {
                 working = false
             }
         } label: {
-            if working { ProgressView() } else { Text("Restore Purchases") }
+            HStack {
+                Text("Restore Purchases")
+                if working { ProgressView() }
+            }
         }
         .disabled(working)
     }
@@ -50,15 +53,16 @@ struct PaywallView: View {
             LightingBackdrop(time: time)
             ScrollView {
                 VStack(spacing: 18) {
+                    RestorePurchasesButton(message: $message)
+                        .buttonStyle(PillButtonStyle(fill: Theme.Palette.cream))
                     hero
                     if store.isPro { proActiveCard } else {
                         perks
                         plans
                         cta
                     }
-                    RestorePurchasesButton(message: $message)
-                        .font(Theme.Typography.button)
                     if !store.isPro { fineprint }
+                    legalLinks
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 56)
@@ -297,16 +301,26 @@ struct PaywallView: View {
     // MARK: Auto-renewal disclosure
 
     private var fineprint: some View {
-        VStack(spacing: 8) {
-            Text(disclosure)
-                .font(Theme.Typography.fine)
-                .multilineTextAlignment(.leading)
-                .opacity(0.75)
-            HStack(spacing: 16) {
-                Button("Terms of Service") { legal = .terms }
-                Button("Privacy Policy") { legal = .privacy }
-            }
-            .font(Theme.Typography.fine.weight(.semibold))
+        Text(disclosure)
+            .font(Theme.Typography.fine)
+            .multilineTextAlignment(.leading)
+            .opacity(0.75)
+    }
+
+    private var legalLinks: some View {
+        ViewThatFits {
+            HStack(spacing: 16) { legalButtons }
+            VStack(spacing: 0) { legalButtons }
+        }
+    }
+
+    @ViewBuilder
+    private var legalButtons: some View {
+        Button { legal = .terms } label: {
+            Text("Terms of Service").frame(minHeight: 44)
+        }
+        Button { legal = .privacy } label: {
+            Text("Privacy Policy").frame(minHeight: 44)
         }
     }
 

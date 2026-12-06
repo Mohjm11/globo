@@ -1,6 +1,6 @@
 //  SettingsView.swift
 //  Restore Purchases (Guideline 3.1.1), subscription management, widget frequency, sound/haptics,
-//  lazy sign-in for Cloud Backup, legal, and "Delete My Account & All Data" (cloud first, then local).
+//  account controls, legal, and "Delete My Account & All Data" (cloud first, then local).
 //  Target membership: App only.
 
 import SwiftUI
@@ -9,13 +9,11 @@ import WidgetKit
 
 private enum SettingsSheet: Identifiable {
     case paywall(PaywallTrigger)
-    case signIn(SignInReason)
     case legal(PolicyKind)
 
     var id: String {
         switch self {
         case .paywall(let t): "paywall-\(t)"
-        case .signIn(let r): "signin-\(r)"
         case .legal(let k): "legal-\(k.rawValue)"
         }
     }
@@ -43,8 +41,8 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Blobo Pro") {
-                    Button(store.isPro ? "You're on Blobo Pro" : "Upgrade to Pro") { sheet = .paywall(.general) }
                     RestorePurchasesButton(message: $message)
+                    Button(store.isPro ? "You're on Blobo Pro" : "Upgrade to Pro") { sheet = .paywall(.general) }
                     Button("Manage subscription") { manageSubscriptions = true }
                 }
 
@@ -104,25 +102,15 @@ struct SettingsView: View {
                     Text("Add another Blobo widget, long-press it > Edit Widget > Blob, and pick which blob it shows.")
                 }
 
-                if app.socialFeaturesEnabled {
-                    Section {
-                        Button("Cloud Backup") {
-                            if app.account == nil { sheet = .signIn(.cloudBackup) }
-                            else { message = "Cloud Backup is coming soon. You're signed in and ready." }
-                        }
-                        if let account = app.account {
-                            LabeledContent("Signed in with", value: account.provider.displayName)
-                            Button("Sign out") {
-                                Task {
-                                    await AuthService.signOutEverywhere()
-                                    app.signOut()
-                                }
+                if app.socialFeaturesEnabled, let account = app.account {
+                    Section("Account") {
+                        LabeledContent("Signed in with", value: account.provider.displayName)
+                        Button("Sign out") {
+                            Task {
+                                await AuthService.signOutEverywhere()
+                                app.signOut()
                             }
                         }
-                    } header: {
-                        Text("Account")
-                    } footer: {
-                        Text("Accounts are optional. You only sign in for Co-Parenting or Cloud Backup.")
                     }
                 }
 
@@ -146,7 +134,6 @@ struct SettingsView: View {
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .paywall(let trigger): PaywallView(trigger: trigger)
-                case .signIn(let reason): SignInSheet(reason: reason)
                 case .legal(let kind): PolicyView(kind: kind)
                 }
             }

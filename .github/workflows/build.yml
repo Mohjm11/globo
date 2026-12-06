@@ -15,7 +15,10 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate the Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          plutil -lint GeneratedInfo/App-Info.plist GeneratedInfo/Widget-Info.plist \
+            2-App-only/Resources/PrivacyInfo.xcprivacy
 
       - name: Pick and boot an iPhone simulator
         id: sim
@@ -35,6 +38,14 @@ jobs:
           xcodebuild build -project Globo.xcodeproj -scheme Globo \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      - name: Verify bundled legal documents and Info.plists
+        if: steps.build.outcome == 'success'
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/Globo.app
+          plutil -lint "$APP/Info.plist" "$APP/PlugIns/GloboWidget.appex/Info.plist"
+          cmp 2-App-only/Resources/terms.txt "$APP/terms.txt"
+          cmp 2-App-only/Resources/privacy.txt "$APP/privacy.txt"
 
       - name: Run unit tests
         id: tests
