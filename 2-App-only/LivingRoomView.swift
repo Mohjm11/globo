@@ -247,7 +247,7 @@ struct LivingRoomView: View {
         case .signIn:
             SignInSheet {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    if reason == .coParenting { self.sheet = .coParenting }
+                    self.sheet = .coParenting
                 }
             }
         }
