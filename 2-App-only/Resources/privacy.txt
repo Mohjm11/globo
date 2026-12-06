@@ -109,7 +109,7 @@ Your data is protected by your device's security and by encrypted connections to
 
 12. DELETING YOUR ACCOUNT AND DATA
 
-Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. If you have a cloud account, deletion removes your Co-Parenting records from Supabase and revokes Sign in with Apple access if we have a revocation token for your account. Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
+Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. If you have a cloud account, deletion removes your account and blobs you host from Supabase, ends links you joined as a Guest, and revokes Sign in with Apple access if we have a revocation token for your account. Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
 
 13. CHANGES TO THIS POLICY
 
