@@ -1,13 +1,11 @@
-[DRAFT TEMPLATE: NOT LEGAL ADVICE. Have a licensed attorney review and complete every [BRACKETED] item before publishing. Delete this line before release.]
-
 TERMS OF SERVICE
-Version 2026-12-03.1   |   Effective: [DATE]
+Version 2026-12-06.1   |   Effective: December 6, 2026
 
 Plain-English summary (not part of the legal terms): Blobo is a language-learning app with a cute character that lives on your home screen. Using it is optional and mostly free. You can upgrade to Blobo Pro. Pro includes a "Friend Pass" so one friend can co-parent a blob with you at no cost. Please be kind, be honest about your age, and remember the vocabulary is for fun and learning, not professional translation.
 
 1. WHO WE ARE AND WHAT THESE TERMS COVER
 
-These Terms of Service ("Terms") are an agreement between you and [COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us", "our"). They cover your use of Blobo (the "App"), including the home screen widget, Blobo Pro, Co-Parenting Mode and related features (together, the "Service").
+These Terms of Service ("Terms") are an agreement between you and Rabih Jammal, Lagos, Nigeria ("we", "us", "our"). They cover your use of Blobo (the "App"), including the home screen widget, Blobo Pro, Co-Parenting Mode and related features (together, the "Service").
 
 By tapping "I agree" or by using the Service, you accept these Terms and our Privacy Policy. If you do not agree, please do not use the App.
 
@@ -39,11 +37,11 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 5.1 Purchases are made through the Apple App Store and are charged to your Apple ID. Apple's terms apply to payment, billing and refunds. Prices and plan lengths are shown in the App before you buy.
 
-5.2 Auto-renewal. Monthly and Annual plans renew automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your Apple ID is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your device's Settings > [your name] > Subscriptions. Deleting the App does not cancel a subscription.
+5.2 Auto-renewal. Monthly and Annual plans renew automatically at the same price unless you cancel at least 24 hours before the end of the current period. Your Apple ID is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your device's Settings > your name > Subscriptions. Deleting the App does not cancel a subscription.
 
 5.3 Free trial. If a free trial is offered, it is available once per Apple ID, may only be offered to new subscribers, and any unused part is forfeited when you purchase a subscription. When the trial ends you are charged the plan price unless you cancel at least 24 hours before it ends.
 
-5.4 Lifetime. The Lifetime option is a one-time purchase. "Lifetime" means for as long as we offer Blobo Pro in the App, not for your lifetime. If we ever discontinue the App, we will give reasonable notice. [ATTORNEY: confirm wording and any refund commitment.]
+5.4 Lifetime. The Lifetime option is a one-time purchase. "Lifetime" means for as long as we offer Blobo Pro in the App, not for your lifetime. If we ever discontinue the App, we will give reasonable notice.
 
 5.5 Price changes. If we change a subscription price, Apple will notify you where required and you may cancel before the new price applies.
 
@@ -51,7 +49,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 5.7 Restore Purchases is available on the paywall and in Settings.
 
-5.8 Features may change over time. We will not remove a core Pro feature during a period you have already paid for without a fair remedy. [ATTORNEY: confirm.]
+5.8 Features may change over time. We will not remove a core Pro feature during a period you have already paid for without a fair remedy.
 
 6. CO-PARENTING MODE AND THE FRIEND PASS
 
@@ -65,10 +63,10 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 (a) For 7 days after the Host's Pro period ends, the Guest can still view the shared blob but cannot answer questions or send nudges.
 (b) After that the shared blob is frozen. It stays saved but does not change, and neither person can play it, until the Host's Pro is active again. It then resumes automatically.
 (c) If the Host's purchase is refunded or revoked by Apple, the shared blob freezes immediately.
-(d) If a shared blob stays frozen for 180 days in a row, we may end the link and delete the shared blob data. [CONFIRM: offer each person a local copy before deletion.]
+(d) If a shared blob stays frozen for 180 days in a row, we may end the link and delete the shared blob data.
 (e) The Host's own solo blob and progress are not affected.
 
-6.5 Ending a link. A Host can remove a Guest, and a Guest can leave, at any time. After a Guest leaves or is removed, the Host may invite a new Guest after 7 days. If a Host deletes their account, the link ends and the Guest may keep a local solo copy of the blob. [CONFIRM: feature.]
+6.5 Ending a link. A Host can remove a Guest, and a Guest can leave, at any time. After a Guest leaves or is removed, the Host may invite a new Guest after 7 days. If a Host deletes their account, the link ends. After a link ends, the App lets you keep a solo copy of the shared blob if you still have a copy on your device.
 
 6.6 No guarantees on sync. Co-Parenting needs an internet connection and a signed-in account. Updates may be delayed.
 
@@ -80,11 +78,11 @@ Coins, outfits, rooms and other in-app items are virtual items. They have no cas
 
 8. EDUCATIONAL CONTENT DISCLAIMER
 
-The vocabulary, translations, readings and pronunciations in the App are provided for educational entertainment. They may contain regional variations, differences in formality, outdated usage or occasional inaccuracies. [If any content was created or checked with the help of automated or AI tools, say so here.] Pronunciation uses your device's built-in voices, and quality varies. Do not rely on the App for legal, medical, safety or other professional translation.
+The vocabulary, translations, readings and pronunciations in the App are provided for educational entertainment. They may contain regional variations, differences in formality, outdated usage or occasional inaccuracies. The bundled vocabulary was generated and reviewed with the assistance of automated tools, including AI. Pronunciation uses your device's built-in voices, and quality varies. Do not rely on the App for legal, medical, safety or other professional translation.
 
 9. CULTURAL CONTENT AND INTELLECTUAL PROPERTY
 
-9.1 Our blob outfits and rooms are stylized and meant to celebrate cultures and traditions respectfully. We do not use third-party characters or logos. Any third-party names or trademarks mentioned belong to their owners. If something feels disrespectful or inaccurate, please tell us at [SUPPORT EMAIL].
+9.1 Our blob outfits and rooms are stylized and meant to celebrate cultures and traditions respectfully. We do not use third-party characters or logos. Any third-party names or trademarks mentioned belong to their owners. If something feels disrespectful or inaccurate, please tell us at mojammy11@gmail.com.
 
 9.2 We (and our licensors) own the App, its code, art, characters, vocabulary datasets and all related rights. These Terms do not transfer any ownership to you.
 
@@ -100,7 +98,7 @@ Our Privacy Policy explains what we collect and why. In short: no ads, no tracki
 
 12. TERMINATION
 
-You may stop using the App and delete your data at any time. We may suspend or end your access if you seriously or repeatedly break these Terms, abuse the Service, or if the law requires. If we end your access for a reason other than your breach, we will [refund the unused part of any prepaid period where Apple allows / explain your options]. [ATTORNEY: confirm.]
+You may stop using the App and delete your data at any time. We may suspend or end your access if you seriously or repeatedly break these Terms, abuse the Service, or if the law requires. If we end your access for a reason other than your breach, we will explain your options, including how to request any applicable refund from Apple.
 
 13. DISCLAIMERS
 
@@ -108,11 +106,11 @@ To the extent the law allows, the Service is provided "as is" and "as available"
 
 14. LIMITATION OF LIABILITY
 
-To the extent the law allows, we are not liable for indirect, incidental, special, consequential or punitive damages, or for lost data, profits or goodwill. Our total liability to you for claims about the Service is limited to the greater of (a) the amount you paid us for the Service in the 12 months before the claim and (b) [US$50]. Nothing in these Terms excludes liability for death or personal injury caused by negligence, for fraud, or for anything that cannot be excluded by law. [ATTORNEY: confirm amounts and jurisdiction-specific carve-outs.]
+To the extent the law allows, we are not liable for indirect, incidental, special, consequential or punitive damages, or for lost data, profits or goodwill. Our total liability to you for claims about the Service is limited to the greater of (a) the amount you paid us for the Service in the 12 months before the claim and (b) US$50. Nothing in these Terms excludes liability for death or personal injury caused by negligence, for fraud, or for anything that cannot be excluded by law.
 
 15. YOUR RESPONSIBILITY
 
-You are responsible for your own misuse of the Service. [ATTORNEY: consider removing or softening for consumers.]
+You are responsible for your own misuse of the Service.
 
 16. APPLE-SPECIFIC TERMS
 
@@ -123,10 +121,9 @@ You are responsible for your own misuse of the Service. [ATTORNEY: consider remo
 (e) Product claims. We, not Apple, are responsible for claims about the App, including product liability, legal or regulatory compliance, and consumer protection or privacy claims.
 (f) Intellectual property claims. If a third party claims the App infringes their rights, we, not Apple, are solely responsible for investigating, defending and resolving the claim.
 (g) Legal compliance. You confirm that you are not located in a country under a U.S. embargo or designated a "terrorist supporting" country, and that you are not on any U.S. restricted-party list.
-(h) Developer contact. [COMPANY LEGAL NAME], [COMPANY ADDRESS], [SUPPORT EMAIL].
+(h) Developer contact. Rabih Jammal, Lagos, Nigeria, mojammy11@gmail.com.
 (i) Third-party terms. You must follow any applicable third-party terms (for example your wireless carrier's) when using the App.
 (j) Third-party beneficiary. Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you once you accept them.
-[If you release on Google Play, add Google-specific terms.]
 
 17. CHANGES TO THESE TERMS
 
@@ -134,7 +131,7 @@ We may update these Terms. We will show the new version in the App and, for mate
 
 18. GOVERNING LAW AND DISPUTES
 
-These Terms are governed by the laws of [JURISDICTION], except that mandatory consumer protections of the country where you live still apply. Courts of [JURISDICTION] have jurisdiction, except where the law lets you bring a claim in your home courts. [OPTIONAL: US arbitration and class-action waiver. Attorney to decide.] [EU consumers: you may also use the EU online dispute resolution platform.]
+These Terms are governed by the laws of the Federal Republic of Nigeria, except that mandatory consumer protections of the country where you live still apply. Courts of the Federal Republic of Nigeria have jurisdiction, except where the law lets you bring a claim in your home courts.
 
 19. GENERAL
 
@@ -142,6 +139,6 @@ These Terms and the Privacy Policy are the entire agreement between you and us a
 
 20. CONTACT
 
-[COMPANY LEGAL NAME]
-[COMPANY ADDRESS]
-[SUPPORT EMAIL]
+Rabih Jammal
+Lagos, Nigeria
+mojammy11@gmail.com

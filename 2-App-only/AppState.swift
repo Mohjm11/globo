@@ -11,8 +11,8 @@ import Security
 // MARK: - Legal versions (bump to force re-consent)
 
 enum LegalVersion {
-    static let terms = "2026-12-03.1"
-    static let privacy = "2026-12-03.1"
+    static let terms = "2026-12-06.1"
+    static let privacy = "2026-12-06.1"
 }
 
 // MARK: - Age policy
@@ -201,7 +201,7 @@ final class AppState {
         SharedStore.syncProfile(profile)   // widget reads blob + language from here
     }
 
-    // MARK: Account (lazy: only requested for Co-Parenting / Cloud Backup)
+    // MARK: Account (lazy: only requested for Co-Parenting)
 
     func signIn(_ account: AuthAccount) {
         self.account = account

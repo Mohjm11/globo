@@ -320,8 +320,6 @@ struct BlobWidgetView: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
             if let next {
                 Text("Next word at \(next, style: .time)").font(.system(size: small, weight: .medium))
-            } else {
-                Text("More words coming soon").font(.system(size: small, weight: .medium))
             }
         case .message(let text):
             Text(text)

@@ -1,7 +1,5 @@
-[DRAFT TEMPLATE: NOT LEGAL ADVICE. Have a licensed attorney review and complete every [BRACKETED] item. Before publishing, check each statement against what the shipped app actually does. Delete this line before release.]
-
 PRIVACY POLICY
-Version 2026-12-03.1   |   Effective: [DATE]
+Version 2026-12-06.1   |   Effective: December 6, 2026
 
 1. THE SHORT VERSION
 
@@ -14,7 +12,7 @@ Version 2026-12-03.1   |   Effective: [DATE]
 
 2. WHO WE ARE
 
-[COMPANY LEGAL NAME], [COMPANY ADDRESS] ("we", "us") is the controller of your personal data for Blobo (the "App"). Contact: [SUPPORT EMAIL]. [If required: EU/UK representative and Data Protection Officer details.]
+Rabih Jammal, Lagos, Nigeria ("we", "us") is the controller of your personal data for Blobo (the "App"). Contact: mojammy11@gmail.com.
 
 3. WHAT WE COLLECT AND WHERE IT LIVES
 
@@ -28,7 +26,7 @@ At the start you enter a birth month and year. We use them once to decide which 
 When you accept our Terms and Privacy Policy, the App records the time, the versions you accepted, your age result, the app version and your region code. This is kept on your device so we can show what you agreed to.
 
 3.4 Sign-in (optional)
-If you sign in with Apple or Google, we store an account identifier from that provider (a random ID, not your name or email) on your device. We ask Apple not to share your name or email. Signing in is never required to play; we only ask if you tap Co-Parenting or Cloud Backup. [CONFIRM: Google may return basic profile details to the App; we do not store them.] Apple and Google handle your sign-in under their own privacy policies. If our cloud service is enabled, the sign-in token from Apple or Google is sent to it to create your account; for Sign in with Apple we also keep a revocation token on our server so we can fully disconnect your account when you delete it. Google's sign-in software may collect certain information as described in Google's policies.
+If you sign in with Apple or Google, we store an account identifier from that provider (a random ID, not your name or email) on your device. We ask Apple not to share your name or email. Signing in is never required to play; we only ask if you use Co-Parenting. Google may provide basic profile details during sign-in. The App does not save those details in its local account record. Apple and Google handle your sign-in under their own privacy policies. If our cloud service is enabled, the sign-in token from Apple or Google is sent to it to create your account; for Sign in with Apple we also keep a revocation token on our server so we can fully disconnect your account when you delete it. Google's sign-in software may collect certain information as described in Google's policies.
 
 3.5 Purchases
 Payments are processed entirely by Apple. We never see your card or payment details. The App learns only whether Blobo Pro is active and when it ends, using Apple's StoreKit on your device.
@@ -42,7 +40,7 @@ If you host or join a shared blob, the following is stored on our cloud service 
 - the date the Host's Pro plan ends (so the Guest's device can work out access);
 - if you allow notifications, a push-notification device token so a friend's nudge can reach you;
 - short-lived technical records, such as your recent invite-code attempts (kept about 10 minutes to stop guessing).
-The Host and Guest can see this shared information. [ATTORNEY/OWNER: state our access policy for this data, for example: our staff do not browse it and access it only for support, security or legal reasons.] Our cloud service rejects any access except by the two people in the link.
+The Host and Guest can see shared blob and link information. The cloud service restricts user access to those records to the participants in the link.
 
 3.7 Diagnostics
 We do not include third-party analytics or crash-reporting software. If you choose to share analytics or crash data with app developers in your iOS settings, Apple may give us aggregated, non-identifying reports.
@@ -77,7 +75,7 @@ We do not sell your personal data, and we do not share it for cross-context beha
 
 7. INTERNATIONAL TRANSFERS
 
-Apple and Google may process data in countries outside your own. Where required, transfers rely on appropriate safeguards such as Standard Contractual Clauses or an adequacy decision. [ATTORNEY: confirm.]
+Apple, Google and Supabase may process data in countries outside your own. We apply safeguards for international transfers where applicable law requires them.
 
 8. HOW LONG WE KEEP DATA
 
@@ -85,7 +83,7 @@ Apple and Google may process data in countries outside your own. Where required,
 - Uninstalling does not delete your cloud data. Use "Delete My Account & All Data" first.
 - Co-Parenting records stay while the link exists. A frozen link may be kept for up to 180 days, then may be deleted.
 - Invite code records expire within 30 minutes.
-- Support emails are kept for [12 months] unless needed longer for legal reasons.
+- Support emails are kept for 12 months unless needed longer for legal reasons.
 
 9. YOUR RIGHTS
 
@@ -93,27 +91,25 @@ Depending on where you live, you may have the right to access, correct, delete, 
 
 California and other US states: you may have the right to know, delete and correct your personal information and to opt out of sale or sharing. We do not sell or share personal information for advertising. We will not discriminate against you for using your rights.
 
-Most data is on your device, so the fastest way to use your right to delete is Settings > "Delete My Account & All Data". For anything else, email [SUPPORT EMAIL]. We may need to verify your identity. You may use an authorized agent where the law allows.
+Most data is on your device, so the fastest way to use your right to delete is Settings > "Delete My Account & All Data". For anything else, email mojammy11@gmail.com. We may need to verify your identity. You may use an authorized agent where the law allows.
 
 10. CHILDREN
 
 10.1 If you are under the minimum age (13, or 16 in the EEA and UK), the App runs in limited, local-only mode. There is no sign-in, no Co-Parenting and no cloud storage. Nothing about you leaves your device. We do not knowingly collect personal information from children under 13 (or under 16 where that is the local age), and we ask parents or guardians to read these documents with a child.
 
-10.2 If you believe a child has used the full App by giving a false age, contact [SUPPORT EMAIL] and we will help delete the data.
+10.2 If you believe a child has used the full App by giving a false age, contact mojammy11@gmail.com and we will help delete the data.
 
 10.3 Teens (from the minimum age up to 17) can use Co-Parenting only after the Host approves them. There is no chat, no search and no public profile; the only messages are preset nudges.
 
 10.4 Purchases are handled by Apple. Parents can use Apple's Family Sharing and Ask to Buy controls.
 
-[ATTORNEY: confirm we are not in the App Store Kids Category, and check US state laws for teens and any EU member-state rules.]
-
 11. SECURITY
 
-Your data is protected by your device's security and by encrypted connections to our cloud service, and access to Co-Parenting data is limited to the two people in a link. No system is perfectly secure, so please protect your device and sign-in accounts.
+Your data is protected by your device's security and by encrypted connections to our cloud service, and user access to shared Co-Parenting records is limited to the two people in a link. No system is perfectly secure, so please protect your device and sign-in accounts.
 
 12. DELETING YOUR ACCOUNT AND DATA
 
-Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. [CONFIRM once built: it also deletes your Co-Parenting records in iCloud and revokes Sign in with Apple access.] Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
+Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. If you have a cloud account, deletion removes your Co-Parenting records from Supabase and revokes Sign in with Apple access if we have a revocation token for your account. Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
 
 13. CHANGES TO THIS POLICY
 
@@ -121,6 +117,6 @@ We may update this policy. For material changes we will show the new version in 
 
 14. CONTACT
 
-[COMPANY LEGAL NAME]
-[COMPANY ADDRESS]
-[SUPPORT EMAIL]
+Rabih Jammal
+Lagos, Nigeria
+mojammy11@gmail.com
