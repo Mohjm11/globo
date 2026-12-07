@@ -101,7 +101,7 @@ Tell me what looks wrong (screenshots help a lot).
 ## PART 6: Billing test (later, 30 minutes)
 ---------------------------------------------------------------------------
 
-1. In `2-App-only/StoreManager.swift` change the 3 product IDs from `com.example.blobapp...`
+1. In `1-Shared-BOTH-targets/AnswerIntent.swift` change the 3 `ProProduct` IDs from `com.example.blobapp...`
    to `com.yourname.blobo.pro.annual`, `.monthly`, `.lifetime`.
 2. Do the same in `2-App-only/Resources/Blob.storekit`.
 3. In Xcode: **Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration** > pick `Blob.storekit`.
