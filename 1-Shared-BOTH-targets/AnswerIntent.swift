@@ -4,8 +4,9 @@
 //  Target membership: Widget extension + App.
 
 import AppIntents
-import StoreKit
+import Foundation
 import Security
+import StoreKit
 import WidgetKit
 
 enum ProProduct: String, CaseIterable {
@@ -26,10 +27,10 @@ enum ProProduct: String, CaseIterable {
 /// The app publishes server-confirmed lineages in the shared Keychain. Each
 /// process also verifies the current StoreKit transaction before granting Pro.
 struct LocalPurchaseAccess: Codable {
-    struct Coverage: Codable {
+    struct Coverage: Codable, Equatable {
         let environment: String
         let originalTransactionId: String
-        let validUntil: String?
+        let validUntil: Date?
     }
 
     var accountID: UUID?
@@ -51,12 +52,7 @@ struct LocalPurchaseAccess: Codable {
               let match = coverage.first(where: {
                   $0.environment == environment && $0.originalTransactionId == String(originalID)
               }) else { return nil }
-        guard let serverExpiry = match.validUntil else { return storeEnd }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let end = formatter.date(from: serverExpiry) { return min(storeEnd, end) }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: serverExpiry).map { min(storeEnd, $0) }
+        return min(storeEnd, match.validUntil ?? .distantFuture)
     }
 
     private static var query: [String: Any] {

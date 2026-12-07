@@ -49,7 +49,7 @@ begin
   foreach payload in array array[
     '{"coins":5,"answers":1.5}'::jsonb, '{"coins":"5","answers":1}', '{"coins":null,"answers":1}',
     '{"coins":-5,"answers":1}', '{"coins":5}', '{"coins":999999999999999999999,"answers":10}',
-    '{"coins":10,"answers":1}', '{"coins":1010,"answers":2}', '{"coins":5,"answers":192}'
+    '{"coins":10,"answers":1}', '{"coins":1010,"answers":2}', '{"coins":5,"answers":8}'
   ] loop
     begin
       perform public.merge_link_activity(l.id, device1, payload);
@@ -59,7 +59,7 @@ begin
     end;
   end loop;
   begin
-    perform public.merge_link_activity(l.id, gen_random_uuid(), '{"coins":0,"answers":192}');
+    perform public.merge_link_activity(l.id, gen_random_uuid(), '{"coins":0,"answers":6}');
     raise exception 'new device bypassed the member answer bound';
   exception when raise_exception then
     assert sqlerrm = 'invalid_activity';

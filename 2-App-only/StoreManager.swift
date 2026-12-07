@@ -189,11 +189,13 @@ final class StoreManager {
         let scope = access
         var best: Transaction?
         var activeUntil: Date?
-        for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result, let end = scope.validUntil(for: transaction),
-                  end > .now, end > (activeUntil ?? .distantPast) else { continue }
-            best = transaction
-            activeUntil = end
+        if scope.allowsDeviceOnlyPurchases || !scope.coverage.isEmpty {
+            for await result in Transaction.currentEntitlements {
+                guard case .verified(let transaction) = result, let end = scope.validUntil(for: transaction),
+                      end > .now, end > (activeUntil ?? .distantPast) else { continue }
+                best = transaction
+                activeUntil = end
+            }
         }
         guard entitlementRead == read else { return }
 
@@ -279,16 +281,30 @@ final class StoreManager {
         guard accountGeneration == generation else { return }
         let read = UUID()
         coverageRead = read
-        let coverage: [LocalPurchaseAccess.Coverage] = try await SupabaseClient.$expectedUserID.withValue(accountID) {
-            try await SupabaseClient.shared.rpc("current_purchase_coverage", [:])
+        let coverage: [LocalPurchaseAccess.Coverage]
+        do {
+            coverage = try await SupabaseClient.$expectedUserID.withValue(accountID) {
+                try await SupabaseClient.shared.rpc("current_purchase_coverage")
+            }
+        } catch BackendError.notSignedIn {
+            if accountGeneration == generation && coverageRead == read {
+                await applyCoverage([])
+            }
+            throw BackendError.notSignedIn
         }
         try Task.checkCancellation()
         guard accountGeneration == generation, coverageRead == read else { return }
-        access.coverage = coverage
-        access.publish()
-        WidgetCenter.shared.reloadAllTimelines()
-        await refreshEntitlements()
+        await applyCoverage(coverage)
         if let firstError { throw firstError }
+    }
+
+    private func applyCoverage(_ coverage: [LocalPurchaseAccess.Coverage]) async {
+        if access.coverage != coverage {
+            access.coverage = coverage
+            access.publish()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        await refreshEntitlements()
     }
 
     // MARK: Display helpers

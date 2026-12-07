@@ -849,10 +849,10 @@ begin
     answer_delta := next_answers - old_answers;
     member_answers := coalesce((b.answered_by_user->>uid::text)::bigint, 0);
 
-    -- Pro can answer up to 96 quarter-hour slots per day. Allow two devices'
-    -- worth of slots per member and a first-day burst for offline catch-up.
-    -- The server clock and the aggregate bound apply across all installation IDs.
-    answer_limit := 192 * (1 + floor(extract(epoch from (event_time - l.guest_approved_at)) / 86400))::bigint;
+    -- Budget two devices' worth of quarter-hour slots per member, plus eight
+    -- answers for schedule changes. Elapsed server time allows offline batches
+    -- and the aggregate bound applies across all installation IDs.
+    answer_limit := 8 + 2 * floor(extract(epoch from (event_time - l.guest_approved_at)) / 900)::bigint;
     if coin_delta > 10 * answer_delta or coin_delta % 5 <> 0
       or (answer_delta > 0 and answer_delta > answer_limit - member_answers) then
       raise exception 'invalid_activity';

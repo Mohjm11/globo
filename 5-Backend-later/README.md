@@ -121,8 +121,8 @@ persist expiry even when neither participant opens the app. The schema places pg
 `extensions`.
 
 Shared activity uses installation-level cumulative counters. PostgreSQL bounds new coins at ten
-per new answer in multiples of five. A link-wide member budget accrues at 192 answers per day
-from approval with an initial 192-answer allowance. It applies across installation IDs and allows
+per new answer in multiples of five. A link-wide member budget accrues at two answers per
+15 minutes from approval with an initial eight-answer allowance. It applies across installation IDs and allows
 offline batches. Existing totals are retained, and PostgreSQL supplies activity timestamps.
 A detached copy remains selectable as **My saved blob** in Widget settings.
 

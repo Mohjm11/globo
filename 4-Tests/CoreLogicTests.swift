@@ -25,11 +25,11 @@ final class LocalPurchaseAccessTests: XCTestCase {
     }
 
     func testStoreKitAndServerCoverageBothLimitAccess() {
-        let coverage = LocalPurchaseAccess.Coverage(environment: "Sandbox", originalTransactionId: "42",
-                                                    validUntil: "2030-01-01T00:00:00+00:00")
-        let owner = LocalPurchaseAccess(accountID: UUID(), coverage: [coverage])
         let appleExpiry = Date(timeIntervalSince1970: 1_900_000_000)
         let serverExpiry = Date(timeIntervalSince1970: 1_893_456_000)
+        let coverage = LocalPurchaseAccess.Coverage(environment: "Sandbox", originalTransactionId: "42",
+                                                    validUntil: serverExpiry)
+        let owner = LocalPurchaseAccess(accountID: UUID(), coverage: [coverage])
         XCTAssertEqual(owner.validUntil(environment: "Sandbox", originalID: 42, token: nil,
                                         storeExpiry: appleExpiry), serverExpiry)
         let deviceOnly = LocalPurchaseAccess(allowsDeviceOnlyPurchases: true)
