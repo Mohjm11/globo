@@ -140,7 +140,6 @@ struct SignInSheet: View {
                 .frame(height: buttonHeight)
                 .clipShape(Capsule())
                 .disabled(working)
-
             }
 
             if !reauthorizeApple && AuthService.googleAvailable && deletionTarget?.provider != .apple {
@@ -161,7 +160,6 @@ struct SignInSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(working)
-
             }
             if !reauthorizeApple && deletionTarget?.provider == .google && !AuthService.googleAvailable {
                 Text("Use a build with Google sign-in to verify this account.")
@@ -247,8 +245,8 @@ struct SignInSheet: View {
             app.cloudIdentityDidChange?(app.account)
         }
         Haptics.success()
-        dismiss()
         onSignedIn()
+        dismiss()
     }
 }
 

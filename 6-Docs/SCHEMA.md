@@ -75,7 +75,7 @@ Co-Parenting uses Supabase for shared state and authorization. SQL enforces acce
 - One open link per host (partial unique index) = the single Friend Pass slot. 7-day cooldown after a guest leaves.
 - No search, no profiles, no chat. Only 4 preset nudges, 1 per 4 hours (push via the `nudge` edge function + APNs).
 - Both people must be signed in (Sign in with Apple or Google, exchanged for a Supabase session) and age-eligible.
-- Counters merge conflict-free (`merge_shared_blob`): each user can only write their own key, values only grow.
+- Shared-link counters merge via `merge_link_activity`. Each user can only write their own key and values only grow. Solo activity is excluded.
 - A second blob slot exists locally for Pro (`SharedState.second`), and the shared blob lives in `SharedState.together`.
 
 ### Tables (summary)
@@ -90,7 +90,7 @@ Co-Parenting uses Supabase for shared state and authorization. SQL enforces acce
 | `apple_tokens` | user_id, refresh_token (for revocation on deletion) |
 
 ### Edge functions (`5-Backend-later/supabase/functions`)
-`apple-link` (store Apple refresh token), `delete-account` (revoke Apple token + delete all data + delete user),
+`apple-link` (verify Apple identity and store refresh token), `delete-account` (revoke Apple access, delete hosted data and the cloud user, and end guest links),
 `nudge` (record + push), `app-store-notifications` (verify Apple notifications and update host Pro),
 and `reconcile-app-store` (authenticate the user and reconcile signed StoreKit purchases with Apple history).
 

@@ -96,7 +96,6 @@ final class CoParentingTests: XCTestCase {
                                                     existing: [link], now: t0 + 13 * day).get())
     }
 
-    @MainActor
     func testCloudActivityUsesOnlyCountersForTheCurrentLinkAndAccount() {
         let linkID = UUID()
         let base = SharedBlobRecord(blobID: UUID(), name: "Mochi", outfit: .none, skinHex: 0,

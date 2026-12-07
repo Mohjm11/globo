@@ -321,7 +321,7 @@ final class CoParentingStore {
         }
     }
 
-    static func localRecord(base: SharedBlobRecord, linkID: UUID, myID: String, state: SharedState) -> SharedBlobRecord {
+    nonisolated static func localRecord(base: SharedBlobRecord, linkID: UUID, myID: String, state: SharedState) -> SharedBlobRecord {
         var r = base
         if let t = state.together, t.linkID == linkID, t.cloudOwnerID == myID {
             r.coinsByUser[myID] = t.linkCoins

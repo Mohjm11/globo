@@ -36,6 +36,7 @@ struct LivingRoomView: View {
 
     @State private var state = SharedStore.load()
     @State private var sheet: LivingSheet?
+    @State private var signedInForCoParenting: Date?
     @State private var feedMood: BlobMood?
     @State private var blobFrame: CGRect = .zero
     @State private var dragging: Snack?
@@ -46,7 +47,13 @@ struct LivingRoomView: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             content(at: context.date)
         }
-        .sheet(item: $sheet, onDismiss: { state = SharedStore.load() }) { sheet in
+        .sheet(item: $sheet, onDismiss: {
+            state = SharedStore.load()
+            if let signedInForCoParenting, app.account?.signedInAt == signedInForCoParenting {
+                sheet = .coParenting
+            }
+            signedInForCoParenting = nil
+        }) { sheet in
             sheetContent(sheet)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -248,9 +255,7 @@ struct LivingRoomView: View {
         case .paywall(let trigger): PaywallView(trigger: trigger)
         case .signIn:
             SignInSheet {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self.sheet = .coParenting
-                }
+                signedInForCoParenting = app.account?.signedInAt
             }
         }
     }
