@@ -17,6 +17,13 @@ async function apnsJWT(): Promise<string> {
     .sign(key);
 }
 
+interface Delivery {
+  id: string;
+  token: string;
+  environment: "development" | "production";
+  lease_until: string;
+}
+
 async function deliver(event: string, kind: string, sender: string | null): Promise<boolean> {
   const message = messages.get(kind);
   if (!message) throw new Error("Unknown stored nudge");
@@ -26,7 +33,7 @@ async function deliver(event: string, kind: string, sender: string | null): Prom
   });
   if (claimError) throw claimError;
   const jwt = deliveries?.length ? await apnsJWT() : null;
-  const results = await Promise.allSettled((deliveries ?? []).map(async (delivery) => {
+  const results = await Promise.allSettled((deliveries ?? []).map(async (delivery: Delivery) => {
     const host = delivery.environment === "development" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
     let status = 503;
     try {

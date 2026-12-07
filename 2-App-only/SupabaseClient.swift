@@ -164,17 +164,23 @@ actor SupabaseClient {
     }
 
     func signOut(installation: UUID) async {
-        let attempt = generation
-        let token = try? await accessToken()
-        guard generation == attempt else { return }
+        let previous = session
         clearSession()
-        if let token {
-            if let body = try? JSONSerialization.data(withJSONObject: ["p_installation": installation.uuidString.lowercased()]) {
-                _ = try? await send("/rest/v1/rpc/unregister_device_token", method: "POST",
-                                    body: body, useSession: false, explicitBearer: token)
-            }
-            _ = try? await send("/auth/v1/logout?scope=local", method: "POST", useSession: false, explicitBearer: token)
+        guard let previous else { return }
+        var bearer = previous.accessToken
+        if previous.expiresAt <= .now,
+           let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": previous.refreshToken]),
+           let data = try? await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
+                                      body: body, useSession: false),
+           let cleanupSession = try? parseSession(data), cleanupSession.userID == previous.userID {
+            // Use the refreshed bearer only for cleanup of the signed-out session.
+            bearer = cleanupSession.accessToken
         }
+        if let body = try? JSONSerialization.data(withJSONObject: ["p_installation": installation.uuidString.lowercased()]) {
+            _ = try? await send("/rest/v1/rpc/unregister_device_token", method: "POST",
+                                body: body, useSession: false, explicitBearer: bearer)
+        }
+        _ = try? await send("/auth/v1/logout?scope=local", method: "POST", useSession: false, explicitBearer: bearer)
     }
 
     func clearSession() {

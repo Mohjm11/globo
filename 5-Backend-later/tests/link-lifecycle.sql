@@ -40,8 +40,8 @@ begin
   assert (result->>'last_answered_at')::timestamptz < now() + interval '1 minute';
 
   -- Each sender can nudge independently; alternating senders cannot bypass the cooldown.
-  insert into public.device_tokens(user_id, environment, installation_id, token) values
-    (host, 'production', device1, 'deadbeef');
+  insert into public.device_tokens(user_id, environment, installation_id, token, session_id) values
+    (host, 'production', device1, 'deadbeef', device2);
   n := public.send_nudge(l.id, 'cheer');
   assert public.send_nudge(l.id, 'cheer') = n;
   assert (select count(*) from public.claim_nudge_deliveries(n, guest)) = 1;

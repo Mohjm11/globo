@@ -264,6 +264,7 @@ final class CoParentingStore {
     @ObservationIgnored private let service: CoParentingService
     @ObservationIgnored private var myID = ""
     @ObservationIgnored private var identityGeneration = UUID()
+    @ObservationIgnored private var refreshRequest = UUID()
 
     func resetIdentity(_ account: AuthAccount?) {
         identityGeneration = UUID()
@@ -301,24 +302,26 @@ final class CoParentingStore {
     func refresh(account: AuthAccount?) async {
         guard isAvailable, let id = account?.cloudID, id.uuidString.lowercased() == myID else { return }
         let generation = identityGeneration
+        let request = UUID()
+        refreshRequest = request
         isBusy = true
-        defer { if generation == identityGeneration { isBusy = false } }
+        defer { if generation == identityGeneration && refreshRequest == request { isBusy = false } }
         await SupabaseClient.$expectedUserID.withValue(id) {
             do {
                 let current = try await service.currentLink()
-                guard isCurrent(generation) else { return }
+                guard refreshRequest == request, isCurrent(generation) else { return }
                 link = current?.0
                 blob = current?.1
                 role = link.map { $0.hostUserID == myID ? .host : .guest }
                 if let link, let blob, status == .active {
                     let local = Self.localRecord(base: blob, linkID: link.id, myID: myID, state: SharedStore.load())
                     let merged = try await service.merge(linkID: link.id, record: local, userID: myID)
-                    guard isCurrent(generation), self.link?.id == link.id else { return }
+                    guard refreshRequest == request, isCurrent(generation), self.link?.id == link.id else { return }
                     self.blob = merged
                 }
-                if isCurrent(generation) { applyTogether() }
+                if refreshRequest == request, isCurrent(generation) { applyTogether() }
             } catch {
-                if isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
+                if refreshRequest == request, isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
             }
         }
     }
@@ -366,7 +369,12 @@ final class CoParentingStore {
             mode = .frozen
             note = isHost ? "Frozen. Renew Blobo Pro to unfreeze." : "Frozen until your friend renews Blobo Pro."
         default:
-            return   // invite pending / awaiting approval: nothing to play yet
+            // A previous membership may have ended on another device.
+            SharedStore.mutate { state in
+                if state.together?.linkID != link.id { state.together = nil }
+            }
+            WidgetCenter.shared.reloadAllTimelines()
+            return
         }
 
         SharedStore.mutate { s in

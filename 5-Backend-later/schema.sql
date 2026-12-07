@@ -170,10 +170,12 @@ create table if not exists public.device_tokens (
 
 alter table public.device_tokens add column if not exists environment text check (environment in ('development', 'production'));
 alter table public.device_tokens add column if not exists installation_id uuid;
+alter table public.device_tokens add column if not exists session_id uuid;
 -- Legacy registrations lack both identity and environment. Devices register again after upgrade.
-delete from public.device_tokens where environment is null or installation_id is null;
+delete from public.device_tokens where environment is null or installation_id is null or session_id is null;
 alter table public.device_tokens alter column environment set not null;
 alter table public.device_tokens alter column installation_id set not null;
+alter table public.device_tokens alter column session_id set not null;
 alter table public.device_tokens drop constraint if exists device_tokens_pkey;
 alter table public.device_tokens add constraint device_tokens_pkey primary key (environment, token);
 create index if not exists device_tokens_user_installation on public.device_tokens(user_id, installation_id);
@@ -829,10 +831,10 @@ begin
   end if;
   delete from public.device_tokens where installation_id = p_installation
     and environment = p_environment and token <> p_token;
-  insert into public.device_tokens (user_id, token, environment, installation_id)
-    values (uid, p_token, p_environment, p_installation)
+  insert into public.device_tokens (user_id, token, environment, installation_id, session_id)
+    values (uid, p_token, p_environment, p_installation, sid)
     on conflict (environment, token) do update set user_id = excluded.user_id,
-      installation_id = excluded.installation_id, updated_at = now();
+      installation_id = excluded.installation_id, session_id = excluded.session_id, updated_at = now();
 end $$;
 
 create or replace function public.unregister_device_token(p_installation uuid) returns void
@@ -843,7 +845,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('push:' || sid::text, 0));
   insert into public.push_signed_out_sessions (session_id, user_id)
     values (sid, uid) on conflict do nothing;
-  delete from public.device_tokens where user_id = uid and installation_id = p_installation;
+  delete from public.device_tokens where user_id = uid and installation_id = p_installation and session_id = sid;
 end $$;
 
 -- ---------------------------------------------------------------- grants
