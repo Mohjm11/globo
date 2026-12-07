@@ -24,7 +24,11 @@ struct BlobApp: App {
                 .task {
                     await store.start()                  // Transaction.updates + entitlements
                 }
-                .task(id: appState.account?.userID) { await refreshCloud(reconcile: true) }
+                .onAppear {
+                    appState.cloudIdentityDidChange = { [coStore] account in coStore.resetIdentity(account) }
+                    coStore.resetIdentity(appState.account)
+                }
+                .task(id: appState.account?.signedInAt) { await refreshCloud(reconcile: true) }
                 .task { await appState.refreshAppleCredentialState() }
                 .onChange(of: scenePhase) { _, phase in
                     // Keep the widget's Pro flag and the Co-Parenting state fresh.
@@ -43,17 +47,17 @@ struct BlobApp: App {
 
     /// Only does anything when signed in and the cloud is configured.
     private func refreshCloud(reconcile: Bool = false) async {
-        guard let account = appState.account else { return }
+        guard appState.socialFeaturesEnabled, appState.hasCurrentConsent, let account = appState.account else { return }
         if reconcile {
             do {
                 try await store.reconcilePurchases(userID: account.userID)
             } catch {
-                if !Task.isCancelled, appState.account?.userID == account.userID {
+                if !Task.isCancelled, appState.account?.signedInAt == account.signedInAt {
                     coStore.errorMessage = CoParentingError(error).errorDescription
                 }
             }
         }
-        guard !Task.isCancelled, appState.account?.userID == account.userID else { return }
+        guard !Task.isCancelled, appState.account?.signedInAt == account.signedInAt else { return }
         await coStore.refresh(account: account)
         await PushRegistrar.registerIfAuthorized()
     }

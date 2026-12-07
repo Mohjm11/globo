@@ -68,6 +68,8 @@ Deno.serve(async (req) => {
 
   try {
     const user = await requireUser(req);
+    const body = await req.json().catch(() => null);
+    if (body?.user_id !== user.id) return json({ error: "account_mismatch" }, 403);
     const admin = adminClient();
 
     const { data: appleToken, error: lookupError } = await admin
@@ -76,6 +78,13 @@ Deno.serve(async (req) => {
       .eq("user_id", user.id)
       .maybeSingle();
     checkError(lookupError, "Look up Apple refresh token");
+
+    const hasAppleIdentity = user.identities?.some((identity) => identity.provider === "apple") ||
+      user.app_metadata.provider === "apple" ||
+      (Array.isArray(user.app_metadata.providers) && user.app_metadata.providers.includes("apple"));
+    if (hasAppleIdentity && !appleToken?.refresh_token) {
+      return json({ error: "apple_reauthorization_required" }, 409);
+    }
 
     if (appleToken?.refresh_token) {
       const clientId = requiredEnv("APPLE_CLIENT_ID");
@@ -122,12 +131,7 @@ Deno.serve(async (req) => {
       .eq("user_id", user.id);
     checkError(redeemAttemptsError, "Delete redeem attempts");
 
-    const { error: appleTokensError } = await admin
-      .from("apple_tokens")
-      .delete()
-      .eq("user_id", user.id);
-    checkError(appleTokensError, "Delete stored Apple tokens");
-
+    // The Apple token row cascades with auth.users. Keep it available if auth deletion fails.
     const { error: deleteUserError } = await admin.auth.admin.deleteUser(user.id);
     checkError(deleteUserError, "Delete auth user");
 

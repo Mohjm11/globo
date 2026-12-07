@@ -8,8 +8,9 @@ import Foundation
 import WidgetKit
 
 enum SharedConfig {
-    /// TODO: replace with your real App Group ID (the same one in both targets' capabilities).
-    static let appGroupID = "group.com.example.blobo"
+    // Both Info.plists and entitlements expand the same project setting.
+    static let appGroupID = Bundle.main.object(forInfoDictionaryKey: "BloboAppGroupID") as? String
+        ?? "group.com.rabihjammal.blobo"
     static let proCacheKey = "isPro"
 }
 
@@ -178,6 +179,9 @@ enum TogetherMode: String, Codable {
 /// The shared blob as seen on THIS device (written by the Co-Parenting sync, played by the widget).
 struct TogetherState: Codable, Equatable {
     var linkID: UUID?
+    var cloudOwnerID: String?
+    var linkCoins: Int?
+    var linkAnswers: Int?
     var language: AppLanguage = .french
     var name = "Mochi"
     var outfit: BlobOutfit = .none

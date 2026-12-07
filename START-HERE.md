@@ -52,19 +52,20 @@ CHECK: no red warnings about missing files.
 ## PART 3: Switch on the capabilities (10 minutes)
 ---------------------------------------------------------------------------
 
-You need a paid Apple Developer account ($99/year) for these. Sign in at
-**Xcode > Settings > Accounts** and pick your Team for BOTH targets
-(blue project icon > each target > **Signing & Capabilities** > Team).
+The generated project includes separate entitlements for the app and widget and an AppIcon
+catalog for iOS. Simulator CI builds without signing. For a device or App Store archive:
 
-1. **Globo** target > Signing & Capabilities > **+ Capability**:
-   - **App Groups** > press + > name it `group.com.yourname.blobo`
-   - **Sign in with Apple**
-   - **Push Notifications**
-2. **GloboWidget** target > + Capability > **App Groups** > tick the **same** group.
-3. Open `1-Shared-BOTH-targets/SharedStore.swift` and change this line to your group name:
-   `static let appGroupID = "group.com.yourname.blobo"`
-
-CHECK: both targets show the same App Group with a tick.
+1. Set `BLOBO_BUNDLE_ID` and, if needed, `BLOBO_APP_GROUP_ID` in `project.yml` to the identifiers you registered.
+   The widget bundle identifier adds `.widget`. Both targets expand the same App Group into their
+   entitlements and Info.plists. Regenerate with `xcodegen generate`.
+2. Register and enable App Groups on both App IDs. Enable Sign in with Apple and Push Notifications
+   on the app ID. Use that same app bundle ID in Supabase and App Store Connect.
+3. Set your Apple Developer Team (`DEVELOPMENT_TEAM`) for both targets. With automatic signing,
+   select your team in Xcode. With manual signing, set each target's `PROVISIONING_PROFILE_SPECIFIER`
+   and signing certificate for the configuration. Use production APNs for a distribution archive.
+4. Archive the Release scheme for a generic iOS device and use Xcode Organizer's **Validate App**
+   with your own team and profiles. CI verifies unsigned simulator packaging but does not validate an
+   App Store submission.
 
 ---------------------------------------------------------------------------
 ## PART 4: Build it (the important one)

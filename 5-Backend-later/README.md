@@ -1,6 +1,6 @@
 # Blob backend (Supabase free tier)
 
-Cross-platform Co-Parenting: iOS now, Android later. All rules (one guest slot, 30-minute single-use
+Co-Parenting on iOS. All rules (one guest slot, 30-minute single-use
 codes, 5 guesses per 10 minutes, host approval, 7-day grace, freeze, 7-day cooldown, nudge cooldown) are
 enforced in SQL (`schema.sql`). The app reads through RLS and calls RPCs for writes.
 
@@ -94,3 +94,16 @@ losing cloud access.
 
 The free tier pauses a project after inactivity and has usage limits. The app refreshes on foreground and
 when you pull to refresh.
+
+## Auth and per-link progress upgrade
+
+Deploy the updated `apple-link` and `delete-account` functions with the app. Apple sign-in requires a
+fresh authorization code and successful server linking. The link function verifies Apple's ID token
+against the caller's linked Apple subject. Legacy Apple users without a refresh token will be asked
+to authorize again before deletion. Test with a valid session, an expired session, a different
+provider account, and a missing Apple refresh token.
+
+Applying `schema.sql` retires the old activity merge RPC and clears legacy shared coin and answer
+totals once. Those totals could contain solo activity. The new RPC accepts shared-link totals
+from the updated app. Ship the compatible app alongside the database change and include the app's
+privacy manifest categories in the App Store Connect privacy questionnaire.

@@ -96,6 +96,26 @@ final class CoParentingTests: XCTestCase {
                                                     existing: [link], now: t0 + 13 * day).get())
     }
 
+    @MainActor
+    func testCloudActivityUsesOnlyCountersForTheCurrentLinkAndAccount() {
+        let linkID = UUID()
+        let base = SharedBlobRecord(blobID: UUID(), name: "Mochi", outfit: .none, skinHex: 0,
+                                    appearanceUpdatedAt: t0)
+        var state = SharedState()
+        state.lifetimeCoins = 9_999
+        state.totalAnswered = 2_000
+        state.together = TogetherState(linkID: linkID, cloudOwnerID: "guest", linkCoins: 10, linkAnswers: 3)
+
+        let shared = CoParentingStore.localRecord(base: base, linkID: linkID, myID: "guest", state: state)
+        XCTAssertEqual(shared.coinsByUser["guest"], 10)
+        XCTAssertEqual(shared.answeredByUser["guest"], 3)
+
+        let anotherLink = CoParentingStore.localRecord(base: base, linkID: UUID(), myID: "guest", state: state)
+        let anotherUser = CoParentingStore.localRecord(base: base, linkID: linkID, myID: "host", state: state)
+        XCTAssertTrue(anotherLink.coinsByUser.isEmpty)
+        XCTAssertTrue(anotherUser.answeredByUser.isEmpty)
+    }
+
     func testSharedBlobMergeKeepsBothParentsCoins() {
         let id = UUID()
         var a = SharedBlobRecord(blobID: id, name: "Mochi", outfit: .none, skinHex: 0xF7E5A3, appearanceUpdatedAt: t0)

@@ -86,7 +86,11 @@ struct CoParentingHubView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .refreshable { await coStore.refresh(account: app.account); state = SharedStore.load() }
-            .task { await coStore.refresh(account: app.account); state = SharedStore.load() }
+            .task(id: app.account?.signedInAt) {
+                state = SharedStore.load()
+                await coStore.refresh(account: app.account)
+                if !Task.isCancelled { state = SharedStore.load() }
+            }
             .sheet(isPresented: $showPaywall) { PaywallView(trigger: .coParenting) }
             .alert("Co-Parenting", isPresented: Binding(get: { coStore.errorMessage != nil },
                                                         set: { if !$0 { coStore.errorMessage = nil } })) {
@@ -109,7 +113,7 @@ struct CoParentingHubView: View {
     private var hostCard: some View {
         VStack(spacing: 10) {
             Text("Adopt a blob with a friend").font(Theme.Typography.title)
-            Text("Upgrade to Pro & Invite Your Best Friend for FREE. You subscribe once, your friend plays at no cost, on iPhone or Android.")
+            Text("Upgrade to Pro & Invite Your Best Friend for FREE. You subscribe once, your friend plays at no cost.")
                 .font(Theme.Typography.vocab).multilineTextAlignment(.center)
             Button(store.isPro ? "Create invite code" : "Upgrade to Pro") {
                 if store.isPro {

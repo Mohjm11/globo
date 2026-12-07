@@ -131,6 +131,13 @@ create table if not exists public.shared_blobs (
   last_nudge_kind text
 );
 
+-- Retire the legacy endpoint and remove aggregates that may contain solo activity.
+drop function if exists public.merge_shared_blob(uuid, jsonb);
+alter table public.shared_blobs add column if not exists activity_version smallint not null default 1;
+update public.shared_blobs set coins_by_user = '{}'::jsonb, answered_by_user = '{}'::jsonb, activity_version = 2
+  where activity_version = 1;
+alter table public.shared_blobs alter column activity_version set default 2;
+
 create table if not exists public.redeem_attempts (
   id bigserial primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -456,7 +463,7 @@ begin
 end $$;
 
 -- Conflict-free merge: per-user counters only grow; users can only write THEIR OWN counter key.
-create or replace function public.merge_shared_blob(p_link uuid, p_payload jsonb)
+create or replace function public.merge_link_activity(p_link uuid, p_payload jsonb)
 returns public.shared_blobs
 language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); l public.co_parent_links; b public.shared_blobs;
@@ -530,7 +537,7 @@ grant execute on function
   public.redeem_invite(text), public.approve_guest(uuid), public.decline_guest(uuid),
   public.remove_guest(uuid), public.leave_link(uuid),
   public.can_read_shared_blob(uuid), public.current_guest_link(),
-  public.merge_shared_blob(uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text)
+  public.merge_link_activity(uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text)
   to authenticated;
 
 revoke execute on function public.refresh_host_entitlement(uuid),

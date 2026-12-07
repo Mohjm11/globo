@@ -18,7 +18,8 @@ jobs:
         run: |
           xcodegen generate
           plutil -lint GeneratedInfo/App-Info.plist GeneratedInfo/Widget-Info.plist \
-            2-App-only/Resources/PrivacyInfo.xcprivacy
+            Signing/Globo.entitlements Signing/GloboWidget.entitlements \
+            2-App-only/Resources/PrivacyInfo.xcprivacy 3-Widget-only/Resources/PrivacyInfo.xcprivacy
 
       - name: Pick and boot an iPhone simulator
         id: sim
@@ -44,6 +45,10 @@ jobs:
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/Globo.app
           plutil -lint "$APP/Info.plist" "$APP/PlugIns/GloboWidget.appex/Info.plist"
+          plutil -lint "$APP/PrivacyInfo.xcprivacy" "$APP/PlugIns/GloboWidget.appex/PrivacyInfo.xcprivacy"
+          test "$(/usr/libexec/PlistBuddy -c 'Print BloboAppGroupID' "$APP/Info.plist")" = \
+            "$(/usr/libexec/PlistBuddy -c 'Print BloboAppGroupID' "$APP/PlugIns/GloboWidget.appex/Info.plist")"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$APP/Info.plist"
           cmp 2-App-only/Resources/terms.txt "$APP/terms.txt"
           cmp 2-App-only/Resources/privacy.txt "$APP/privacy.txt"
 
@@ -64,7 +69,7 @@ jobs:
         run: |
           UDID="${{ steps.sim.outputs.udid }}"
           APP=$(find build/Build/Products -maxdepth 3 -name "Globo.app" | head -1)
-          BID=com.example.blobo
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
           xcrun simctl uninstall "$UDID" "$BID" || true
           xcrun simctl install "$UDID" "$APP"
@@ -102,6 +107,6 @@ jobs:
             test.log
             shots/
 
-      - name: Fail the run if the build failed
-        if: steps.build.outcome == 'failure'
+      - name: Fail the run if build or tests failed
+        if: always() && (steps.build.outcome == 'failure' || steps.tests.outcome == 'failure')
         run: exit 1

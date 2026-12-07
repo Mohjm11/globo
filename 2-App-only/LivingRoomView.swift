@@ -52,10 +52,12 @@ struct LivingRoomView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 state = SharedStore.load()
-                Task { await coStore.refresh(account: app.account) }
             }
         }
-        .task { await coStore.refresh(account: app.account); state = SharedStore.load() }
+        .onChange(of: app.account?.signedInAt) { _, _ in
+            state = SharedStore.load()
+        }
+        .task { state = SharedStore.load() }
         .alert("Nudge from your friend", isPresented: Binding(get: { coStore.incomingNudge != nil },
                                                               set: { if !$0 { coStore.incomingNudge = nil } })) {
             Button("OK") {}

@@ -66,8 +66,7 @@ Append-only. Re-consent is triggered when `LegalVersion` changes.
 
 ## 3. Co-Parenting (Supabase, cross-platform)
 
-Decision: Supabase free tier instead of CloudKit, because CloudKit is Apple-only and Android friends must be
-able to link. SQL enforces access and membership rules (`5-Backend-later/schema.sql`). The app reads through RLS and writes through RPCs.
+Co-Parenting uses Supabase for shared state and authorization. SQL enforces access and membership rules (`5-Backend-later/schema.sql`). The app reads through RLS and writes through RPCs.
 
 ### Design
 - Tables: `co_parent_links`, `shared_blobs`, `redeem_attempts`, `device_tokens`, `apple_tokens` (service role only), `profiles`.
@@ -127,7 +126,7 @@ The Host's own solo blob and progress are always free and always theirs.
 - Postgres enforces the cooldown and one open host slot and guest membership. Failed guesses are recorded
   under a per-caller lock and remain in the rate-limit window.
 
-## 4. Deletion map ("Delete My Account & All Data")
+## 4. Local erase and account deletion
 | Data | Action | Status |
 |---|---|---|
 | `appState.v1`, `sharedState.v1` | delete | Built |

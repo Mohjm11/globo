@@ -1,13 +1,5 @@
 //  AccountAuth.swift
-//  Lazy sign-in: nothing asks for an account at launch. The modal appears only when the user taps
-//  Co-Parenting. Sign in with Apple and Continue with Google are shown with identical
-//  size, shape and prominence (Apple Guideline 4.8). Tokens are exchanged with Supabase so iOS and Android
-//  friends share one account system. Also: account deletion that wipes cloud data first, then local data.
-//  Target membership: App only.
-//
-//  Google setup: add Swift package https://github.com/google/GoogleSignIn-iOS, put your iOS OAuth client ID
-//  in Info.plist as GIDClientID, and add the reversed client ID as a URL scheme. Until then the Google button
-//  explains it isn't set up (the file compiles either way thanks to canImport).
+// Lazy provider sign-in and cloud account deletion.
 
 import SwiftUI
 import AuthenticationServices
@@ -29,9 +21,22 @@ struct GoogleLogin {
 }
 
 enum AuthService {
+    static var googleAvailable: Bool {
+        #if canImport(GoogleSignIn)
+        guard let client = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
+              client.hasSuffix(".apps.googleusercontent.com") else { return false }
+        let schemes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let callback = client.split(separator: ".").reversed().joined(separator: ".")
+        return schemes?.contains { ($0["CFBundleURLSchemes"] as? [String])?.contains(callback) == true } == true
+        #else
+        return false
+        #endif
+    }
+
     @MainActor
     static func signInWithGoogle() async throws -> GoogleLogin {
         #if canImport(GoogleSignIn)
+        guard googleAvailable else { throw AuthError.googleNotConfigured }
         guard let presenter = topViewController() else { throw AuthError.noPresenter }
         do {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
@@ -46,20 +51,20 @@ enum AuthService {
         #endif
     }
 
-    /// Exchanges the provider token for a cloud session. If the cloud isn't configured the account is
-    /// local-only (fine for solo play; Co-Parenting needs the cloud).
     @MainActor
     static func completeSignIn(provider: AuthProvider, providerUserID: String,
-                               idToken: String?, authCode: String?) async throws -> AuthAccount {
-        guard BackendConfig.isConfigured, let idToken else {
-            return AuthAccount(provider: provider, userID: providerUserID, signedInAt: .now,
-                               providerUserID: providerUserID)
+                               idToken: String?, authCode: String?, target: AuthAccount? = nil) async throws -> AuthAccount {
+        if let target {
+            guard provider != target.provider ||
+                  target.providerUserID == nil || target.providerUserID == providerUserID else {
+                throw BackendError.accountMismatch
+            }
         }
-        let session = try await SupabaseClient.shared.signIn(provider: provider, idToken: idToken)
-        if provider == .apple, let authCode {
-            // The one-time code lets the server revoke the Apple token if the user deletes their account.
-            _ = try? await SupabaseClient.shared.invoke("apple-link", ["authorization_code": authCode])
-        }
+        guard BackendConfig.isConfigured else { throw BackendError.notConfigured }
+        guard let idToken, !idToken.isEmpty else { throw BackendError.notSignedIn }
+        if provider == .apple && (authCode?.isEmpty != false) { throw BackendError.appleReauthorization }
+        let session = try await SupabaseClient.shared.signIn(provider: provider, idToken: idToken, appleCode: authCode,
+                                                             expectedUserID: target?.cloudID)
         return AuthAccount(provider: provider, userID: session.userID.uuidString.lowercased(),
                            signedInAt: .now, providerUserID: providerUserID)
     }
@@ -94,9 +99,9 @@ extension AppState {
         guard let account, account.provider == .apple else { return }
         let appleID = account.providerUserID ?? account.userID
         let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: appleID)
-        if state == .revoked || state == .notFound {
-            await AuthService.signOutEverywhere()
+        if (state == .revoked || state == .notFound), self.account?.signedInAt == account.signedInAt {
             signOut()
+            await AuthService.signOutEverywhere()
         }
     }
 }
@@ -104,6 +109,8 @@ extension AppState {
 // MARK: - Lazy sign-in modal
 
 struct SignInSheet: View {
+    var deletionTarget: AuthAccount?
+    var reauthorizeApple = false
     var onSignedIn: () -> Void = {}
 
     @Environment(AppState.self) private var app
@@ -115,42 +122,51 @@ struct SignInSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("Sign in to co-parent").font(Theme.Typography.title)
-            Text("Sign in once to raise a blob with a friend, on iPhone or Android. Joining a friend's invite is always free.")
+            Text(deletionTarget == nil ? "Sign in to co-parent" : "Verify your account")
+                .font(Theme.Typography.title)
+            Text(reauthorizeApple ? "Authorize Blobo again with the Apple ID linked to this account."
+                 : deletionTarget == nil ? "Sign in to raise a blob with a friend. Joining an invite is free."
+                 : "Sign in with the same account to continue deletion.")
                 .font(Theme.Typography.vocab)
                 .multilineTextAlignment(.center)
-            Text("We only keep a sign-in ID, never your name or email.")
-                .font(Theme.Typography.caption)
-                .opacity(0.7)
 
-            // Equal size, shape and prominence.
-            SignInWithAppleButton(.continue) { request in
-                request.requestedScopes = []   // data minimization
-            } onCompletion: { result in
-                handleApple(result)
-            }
-            .signInWithAppleButtonStyle(.black)
-            .frame(height: buttonHeight)
-            .clipShape(Capsule())
-            .disabled(working)
-
-            Button {
-                Task { await google() }
-            } label: {
-                HStack(spacing: 8) {
-                    // TODO: swap for the official Google "G" asset per Google's branding guidelines.
-                    Image(systemName: "g.circle.fill")
-                    Text("Continue with Google")
-                        .font(.system(size: 17, weight: .semibold))
+            if reauthorizeApple || deletionTarget?.provider != .google {
+                SignInWithAppleButton(.continue) { request in
+                    request.requestedScopes = []   // data minimization
+                } onCompletion: { result in
+                    handleApple(result)
                 }
-                .foregroundStyle(Theme.Palette.espresso)
-                .frame(maxWidth: .infinity)
+                .signInWithAppleButtonStyle(.black)
                 .frame(height: buttonHeight)
-                .background(.white, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.Palette.espresso.opacity(0.25), lineWidth: 1))
+                .clipShape(Capsule())
+                .disabled(working)
+
             }
-            .buttonStyle(.plain)
-            .disabled(working)
+
+            if !reauthorizeApple && AuthService.googleAvailable && deletionTarget?.provider != .apple {
+                Button {
+                    Task { await google() }
+                } label: {
+                    HStack(spacing: 8) {
+                        // TODO: swap for the official Google "G" asset per Google's branding guidelines.
+                        Image(systemName: "g.circle.fill")
+                        Text("Continue with Google")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.Palette.espresso)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: buttonHeight)
+                    .background(.white, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.Palette.espresso.opacity(0.25), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(working)
+
+            }
+            if !reauthorizeApple && deletionTarget?.provider == .google && !AuthService.googleAvailable {
+                Text("Use a build with Google sign-in to verify this account.")
+                    .font(Theme.Typography.caption)
+            }
 
             if working { ProgressView() }
 
@@ -161,6 +177,7 @@ struct SignInSheet: View {
             }
 
             Button("Not now") { dismiss() }
+                .disabled(working)
                 .font(Theme.Typography.button)
                 .padding(.top, 2)
         }
@@ -169,6 +186,7 @@ struct SignInSheet: View {
         .background(Theme.Palette.oat.ignoresSafeArea())
         .foregroundStyle(Theme.Palette.espresso)
         .presentationDetents([.medium])
+        .interactiveDismissDisabled(working)
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) {
@@ -180,7 +198,7 @@ struct SignInSheet: View {
             Task {
                 await finish {
                     try await AuthService.completeSignIn(provider: .apple, providerUserID: cred.user,
-                                                         idToken: token, authCode: code)
+                                                         idToken: token, authCode: code, target: deletionTarget)
                 }
             }
         case .failure(let error):
@@ -196,7 +214,7 @@ struct SignInSheet: View {
             working = false
             await finish {
                 try await AuthService.completeSignIn(provider: .google, providerUserID: login.userID,
-                                                     idToken: login.idToken, authCode: nil)
+                                                     idToken: login.idToken, authCode: nil, target: deletionTarget)
             }
         } catch AuthError.cancelled {
             working = false
@@ -223,42 +241,27 @@ struct SignInSheet: View {
 
     private func complete(_ account: AuthAccount) {
         errorText = nil
-        app.signIn(account)
+        if deletionTarget == nil {
+            app.signIn(account)
+        } else {
+            app.cloudIdentityDidChange?(app.account)
+        }
         Haptics.success()
-        onSignedIn()
         dismiss()
+        onSignedIn()
     }
 }
 
 // MARK: - Account deletion: cloud first, then local
 
-/// Deletes everything in the cloud: Co-Parenting links and shared blobs, device tokens, the auth user,
-/// and (server-side) revokes the Sign in with Apple token. Local-only accounts have nothing to delete.
-struct SupabaseCloudDataService: CloudDataService {
-    func deleteAllUserData(account: AuthAccount?) async throws {
-        guard BackendConfig.isConfigured, account != nil else { return }
-        guard await SupabaseClient.shared.isSignedIn else { return }
-        try await SupabaseClient.shared.invoke("delete-account")
-        await SupabaseClient.shared.clearSession()
-    }
-}
-
-protocol CloudDataService {
-    func deleteAllUserData(account: AuthAccount?) async throws
-}
-
-struct NoCloudDataService: CloudDataService {
-    func deleteAllUserData(account: AuthAccount?) async throws {}
-}
-
 enum AccountDeletion {
-    static var cloud: CloudDataService = SupabaseCloudDataService()
-
-    /// Cloud data goes first. If that fails we throw WITHOUT touching local data, so the user can retry
-    /// and is never left with orphaned cloud records they can no longer reach.
     @MainActor
-    static func deleteEverything(app: AppState) async throws {
-        try await cloud.deleteAllUserData(account: app.account)
+    static func delete(app: AppState, target: AuthAccount) async throws {
+        guard let id = target.cloudID, app.cloudAccount?.cloudID == id else {
+            throw BackendError.accountMismatch
+        }
+        try await SupabaseClient.shared.deleteAccount(userID: id)
+        guard app.cloudAccount?.cloudID == id else { return }
         AuthService.signOutGoogle()
         app.eraseEverything()
     }

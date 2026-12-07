@@ -18,7 +18,8 @@ enum CoParentingError: Error, LocalizedError, Equatable {
         if let b = error as? BackendError {
             switch b {
             case .notConfigured: self = .notConfigured
-            case .notSignedIn: self = .notSignedIn
+            case .notSignedIn, .reauthenticate: self = .notSignedIn
+            case .appleReauthorization, .accountMismatch: self = .other(b.localizedDescription)
             case .network(let m): self = .other(m)
             case .server(let m): self = Self.from(message: m)
             }
@@ -236,7 +237,7 @@ struct SupabaseCoParentingService: CoParentingService {
             payload["skin_hex"] = Int(record.skinHex)
             payload["language"] = record.language.rawValue
         }
-        let row: BlobRow = try await api.rpc("merge_shared_blob", ["p_link": id(linkID), "p_payload": payload])
+        let row: BlobRow = try await api.rpc("merge_link_activity", ["p_link": id(linkID), "p_payload": payload])
         return row.domain(blobID: record.blobID)
     }
 
@@ -262,6 +263,29 @@ final class CoParentingStore {
 
     @ObservationIgnored private let service: CoParentingService
     @ObservationIgnored private var myID = ""
+    @ObservationIgnored private var identityGeneration = UUID()
+
+    func resetIdentity(_ account: AuthAccount?) {
+        identityGeneration = UUID()
+        myID = account?.cloudID == nil ? "" : (account?.userID.lowercased() ?? "")
+        link = nil
+        blob = nil
+        role = nil
+        isBusy = false
+        errorMessage = nil
+        incomingNudge = nil
+        SharedStore.mutate { state in
+            if let snapshot = state.together, snapshot.mode != .detachedSolo,
+               myID.isEmpty || snapshot.cloudOwnerID != myID {
+                state.together = nil
+            }
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func isCurrent(_ generation: UUID) -> Bool {
+        generation == identityGeneration && !Task.isCancelled
+    }
 
     init(service: CoParentingService = SupabaseCoParentingService()) {
         self.service = service
@@ -273,37 +297,40 @@ final class CoParentingStore {
     // MARK: Refresh + sync
 
     func refresh(account: AuthAccount?) async {
-        guard isAvailable, let account, UUID(uuidString: account.userID) != nil else { return }
-        myID = account.userID.lowercased()
+        guard isAvailable, let id = account?.cloudID, id.uuidString.lowercased() == myID else { return }
+        let generation = identityGeneration
         isBusy = true
-        defer { isBusy = false }
-        do {
-            if let (l, b) = try await service.currentLink() { link = l; blob = b } else { link = nil; blob = nil }
-            role = link.map { $0.hostUserID == myID ? .host : .guest }
-            await syncIfActive()
-            applyTogether()
-        } catch {
-            errorMessage = CoParentingError(error).errorDescription
+        defer { if generation == identityGeneration { isBusy = false } }
+        await SupabaseClient.$expectedUserID.withValue(id) {
+            do {
+                let current = try await service.currentLink()
+                guard isCurrent(generation) else { return }
+                link = current?.0
+                blob = current?.1
+                role = link.map { $0.hostUserID == myID ? .host : .guest }
+                if let link, let blob, status == .active {
+                    let local = Self.localRecord(base: blob, linkID: link.id, myID: myID, state: SharedStore.load())
+                    let merged = try await service.merge(linkID: link.id, record: local, userID: myID)
+                    guard isCurrent(generation), self.link?.id == link.id else { return }
+                    self.blob = merged
+                }
+                if isCurrent(generation) { applyTogether() }
+            } catch {
+                if isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
+            }
         }
     }
 
-    private func syncIfActive() async {
-        guard let link, let blob, status == .active else { return }
-        let local = Self.localRecord(base: blob, myID: myID, state: SharedStore.load())
-        do { self.blob = try await service.merge(linkID: link.id, record: local, userID: myID) }
-        catch { errorMessage = CoParentingError(error).errorDescription }
-    }
-
-    static func localRecord(base: SharedBlobRecord, myID: String, state: SharedState) -> SharedBlobRecord {
+    static func localRecord(base: SharedBlobRecord, linkID: UUID, myID: String, state: SharedState) -> SharedBlobRecord {
         var r = base
-        r.coinsByUser[myID] = state.lifetimeCoins
-        r.answeredByUser[myID] = state.totalAnswered
-        if let t = state.together {
+        if let t = state.together, t.linkID == linkID, t.cloudOwnerID == myID {
+            r.coinsByUser[myID] = t.linkCoins
+            r.answeredByUser[myID] = t.linkAnswers
             r.streak = max(r.streak, t.streak)
             r.lastActiveDay = t.lastActiveDay ?? r.lastActiveDay
             r.lastAnsweredAt = t.lastAnsweredAt ?? r.lastAnsweredAt
         }
-        r.appearanceUpdatedAt = .distantPast   // routine syncs never overwrite the look
+        r.appearanceUpdatedAt = .distantPast
         return r
     }
 
@@ -342,7 +369,10 @@ final class CoParentingStore {
             guard blob != nil || s.together?.linkID == link.id else { return }
             var t = s.together?.linkID == link.id ? (s.together ?? TogetherState()) : TogetherState()
             t.linkID = link.id
+            t.cloudOwnerID = myID
             if let blob {
+                t.linkCoins = max(t.linkCoins ?? 0, blob.coinsByUser[myID] ?? 0)
+                t.linkAnswers = max(t.linkAnswers ?? 0, blob.answeredByUser[myID] ?? 0)
                 t.language = blob.language
                 t.name = blob.name
                 t.outfit = blob.outfit
@@ -354,7 +384,7 @@ final class CoParentingStore {
                    at > (t.partnerNudgeAt ?? .distantPast) {
                     t.partnerNudgeKind = kind.rawValue
                     t.partnerNudgeAt = at
-                    DispatchQueue.main.async { self.incomingNudge = kind }
+                    incomingNudge = kind
                 }
             }
             t.mode = mode
@@ -366,60 +396,79 @@ final class CoParentingStore {
 
     // MARK: Actions
 
-    private func run(_ work: () async throws -> Void) async {
+    private func run(_ work: (UUID) async throws -> Void) async {
+        guard let id = UUID(uuidString: myID) else { return }
+        let generation = identityGeneration
         isBusy = true
-        defer { isBusy = false }
-        do { try await work() } catch { errorMessage = CoParentingError(error).errorDescription }
+        defer { if generation == identityGeneration { isBusy = false } }
+        await SupabaseClient.$expectedUserID.withValue(id) {
+            do { try await work(generation) } catch {
+                if isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
+            }
+        }
     }
 
     func createInvite(account: AuthAccount?, store: StoreManager) async {
-        guard let account else { errorMessage = CoParentingError.notSignedIn.errorDescription; return }
+        guard let account, account.userID.lowercased() == myID else { errorMessage = CoParentingError.notSignedIn.errorDescription; return }
         let s = SharedStore.load()
         guard let language = s.language else { return }
         var base = SharedBlobRecord(blobID: UUID(), name: s.blobName, outfit: s.outfit, skinHex: s.skinHex,
                                     appearanceUpdatedAt: .now)
         base.language = language
-        await run {
+        await run { generation in
             do {
                 _ = try await service.createInvite(blob: base)
             } catch where CoParentingError(error) == .hostNotPro {
                 try await store.reconcilePurchases(userID: account.userID)
+                guard isCurrent(generation) else { return }
                 _ = try await service.createInvite(blob: base)
             }
-            await refresh(account: account)
+            if isCurrent(generation) { await refresh(account: account) }
         }
     }
 
     func join(code: String, account: AuthAccount?) async {
-        await run {
+        await run { generation in
             try await service.redeem(code: code)
-            await refresh(account: account)
+            if isCurrent(generation) { await refresh(account: account) }
         }
     }
 
     func approve(account: AuthAccount?) async {
         guard let link else { return }
-        await run { try await service.approveGuest(linkID: link.id); await refresh(account: account) }
+        await run { generation in
+            try await service.approveGuest(linkID: link.id)
+            if isCurrent(generation) { await refresh(account: account) }
+        }
     }
 
     func decline(account: AuthAccount?) async {
         guard let link else { return }
-        await run { try await service.declineGuest(linkID: link.id); await refresh(account: account) }
+        await run { generation in
+            try await service.declineGuest(linkID: link.id)
+            if isCurrent(generation) { await refresh(account: account) }
+        }
     }
 
     func removeGuest(account: AuthAccount?) async {
         guard let link else { return }
-        await run { try await service.removeGuest(linkID: link.id); await refresh(account: account) }
+        await run { generation in
+            try await service.removeGuest(linkID: link.id)
+            if isCurrent(generation) { await refresh(account: account) }
+        }
     }
 
     func leave(account: AuthAccount?) async {
         guard let link else { return }
-        await run { try await service.leave(linkID: link.id); await refresh(account: account) }
+        await run { generation in
+            try await service.leave(linkID: link.id)
+            if isCurrent(generation) { await refresh(account: account) }
+        }
     }
 
     func sendNudge(_ kind: NudgeKind) async {
         guard let link else { return }
-        await run { try await service.sendNudge(linkID: link.id, kind: kind) }
+        await run { _ in try await service.sendNudge(linkID: link.id, kind: kind) }
     }
 
     /// Dress the shared blob (either parent). Uses the newest-write-wins appearance rule.
@@ -427,8 +476,10 @@ final class CoParentingStore {
         guard let link, var record = blob else { return }
         record.outfit = outfit
         record.appearanceUpdatedAt = .now
-        await run {
-            blob = try await service.merge(linkID: link.id, record: record, userID: myID)
+        await run { generation in
+            let merged = try await service.merge(linkID: link.id, record: record, userID: myID)
+            guard isCurrent(generation), self.link?.id == link.id else { return }
+            blob = merged
             applyTogether()
         }
     }
@@ -438,6 +489,9 @@ final class CoParentingStore {
         SharedStore.mutate { s in
             guard var t = s.together else { return }
             t.linkID = nil
+            t.cloudOwnerID = nil
+            t.linkCoins = nil
+            t.linkAnswers = nil
             t.mode = .detachedSolo
             t.note = nil
             s.together = t
