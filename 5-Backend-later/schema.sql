@@ -291,7 +291,7 @@ create trigger on_auth_user_created after insert on auth.users
 create or replace function public.link_frozen_since(l public.co_parent_links) returns timestamptz
 language sql immutable as $$
   select case when l.pro_revoked_at > coalesce(l.host_pro_valid_until, '-infinity') then l.pro_revoked_at
-              else coalesce(l.host_pro_valid_until + interval '168 hours', l.host_pro_refreshed_at) end
+              else coalesce(l.host_pro_valid_until + interval '168 hours', l.guest_approved_at, l.created_at) end
 $$;
 
 create or replace function public.link_status(l public.co_parent_links) returns text
@@ -307,6 +307,17 @@ language sql stable as $$
     when l.pro_revoked_at > coalesce(l.host_pro_valid_until, '-infinity') then 'frozen'
     when l.host_pro_valid_until + interval '168 hours' > now() then 'grace'
     else 'frozen'
+  end
+$$;
+
+create or replace function public.link_next_transition(l public.co_parent_links) returns timestamptz
+language sql stable as $$
+  select case public.link_status(l)
+    when 'invite_pending' then l.invite_expires_at
+    when 'awaiting_approval' then l.guest_requested_at + interval '168 hours'
+    when 'active' then case when not l.host_pro_lifetime then l.host_pro_valid_until end
+    when 'grace' then public.link_frozen_since(l)
+    when 'frozen' then public.link_frozen_since(l) + interval '4320 hours'
   end
 $$;
 
@@ -423,7 +434,9 @@ declare result jsonb;
 begin
   if auth.uid() is null then return null; end if;
   perform public.end_expired_links(auth.uid());
-  select to_jsonb(l) || jsonb_build_object('shared_blobs', to_jsonb(b), 'server_status', public.link_status(l))
+  select to_jsonb(l) || jsonb_build_object('shared_blobs', to_jsonb(b),
+      'server_status', public.link_status(l), 'next_transition_at', public.link_next_transition(l),
+      'frozen_since', case when public.link_status(l) = 'frozen' then public.link_frozen_since(l) end)
     into result from public.co_parent_links l join public.shared_blobs b on b.link_id = l.id
     where l.host_id = auth.uid() and public.link_status(l) not in ('ended', 'invite_expired')
     order by l.created_at desc limit 1;
@@ -451,6 +464,7 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'id', l.id,
     'status', public.link_status(l),
+    'next_transition_at', public.link_next_transition(l),
     'valid_until', case when public.link_status(l) in ('active', 'grace') then l.host_pro_valid_until end,
     'lifetime', case when public.link_status(l) = 'active' then l.host_pro_lifetime end,
     'frozen_since', case when public.link_status(l) = 'frozen' then public.link_frozen_since(l) end,
@@ -577,7 +591,7 @@ begin
 
   select max(greatest(coalesce(revoked_at, '-infinity'), coalesce(guest_left_at, '-infinity')))
     into last_end from public.co_parent_links where host_id = uid and guest_approved_at is not null;
-  if last_end is not null and last_end > now() - interval '7 days' then raise exception 'cooldown'; end if;
+  if last_end is not null and last_end > now() - interval '168 hours' then raise exception 'cooldown'; end if;
 
   loop
     code := lpad((((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32))::bigint) % 1000000)::text, 6, '0');

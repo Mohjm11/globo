@@ -102,6 +102,8 @@ struct LinkRow: Decodable {
     let guestLeftAt: Date?
     let hostDeletedAt: Date?
     let serverStatus: String?
+    let nextTransitionAt: Date?
+    let frozenSince: Date?
     let sharedBlobs: BlobRow?
 
     func domain() -> (CoParentLink, SharedBlobRecord?) {
@@ -121,6 +123,8 @@ struct LinkRow: Decodable {
         link.guestLeftAt = guestLeftAt
         link.hostDeletedAt = hostDeletedAt
         link.serverStatus = serverStatus
+        link.nextTransitionAt = nextTransitionAt
+        link.frozenSince = frozenSince
         return (link, sharedBlobs.map { $0.domain(blobID: blobId) })
     }
 }
@@ -128,6 +132,7 @@ struct LinkRow: Decodable {
 private struct GuestLinkRow: Decodable {
     let id: UUID
     let status: String
+    let nextTransitionAt: Date?
     let validUntil: Date?
     let lifetime: Bool?
     let frozenSince: Date?
@@ -146,6 +151,8 @@ private struct GuestLinkRow: Decodable {
         link.hostProLifetime = lifetime ?? false
         link.proRevokedAt = frozenSince
         link.serverStatus = status
+        link.nextTransitionAt = nextTransitionAt
+        link.frozenSince = frozenSince
         return (link, blobId.flatMap { sharedBlobs?.domain(blobID: $0) })
     }
 }
@@ -287,14 +294,7 @@ final class CoParentingStore {
     var isAvailable: Bool { BackendConfig.isConfigured }
     var status: LinkStatus? { link.map { CoParenting.serverStatus(of: $0) } }
 
-    var nextBoundary: Date? {
-        switch status {
-        case .invitePending(let expires), .graceReadOnly(let expires): return expires
-        case .active: return link?.hostProLifetime == false ? link?.hostProValidUntil : nil
-        case .frozen(let since): return since.addingTimeInterval(Double(CoParentPolicy.frozenRetentionDays) * CoParentPolicy.day)
-        default: return nil
-        }
-    }
+    var nextBoundary: Date? { link?.nextTransitionAt }
 
     // MARK: Refresh + sync
 
@@ -380,7 +380,7 @@ final class CoParentingStore {
             }
             t.linkID = link.id
             t.accessUntil = mode == .active
-                ? (link.hostProLifetime ? .distantFuture : link.hostProValidUntil) : nil
+                ? (link.hostProLifetime ? .distantFuture : link.nextTransitionAt) : nil
             t.cloudOwnerID = myID
             if let blob {
                 t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)

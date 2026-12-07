@@ -210,7 +210,6 @@ actor SupabaseClient {
             let body = try JSONSerialization.data(withJSONObject: payload)
             do {
                 try requireSuccess(try await send(endpoint, method: "POST", body: body))
-                SecureStore.delete(key)
                 clearSession()
                 return
             } catch BackendError.notSignedIn {
@@ -230,7 +229,6 @@ actor SupabaseClient {
         guard session == nil || (generation == attempt && session?.userID == userID) else {
             throw BackendError.accountMismatch
         }
-        SecureStore.delete(key)
         clearSession()
     }
 

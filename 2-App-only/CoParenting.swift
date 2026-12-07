@@ -45,6 +45,8 @@ struct CoParentLink: Codable, Identifiable, Equatable {
     var revokedAt: Date?                   // host removed guest
     var guestLeftAt: Date?
     var serverStatus: String?
+    var nextTransitionAt: Date?
+    var frozenSince: Date?
     var hostDeletedAt: Date?
 }
 
@@ -194,10 +196,9 @@ enum CoParenting {
         case "active": return .active
         case "invite_pending": return link.invite.map { .invitePending(expires: $0.expiresAt) } ?? .inviteExpired
         case "awaiting_approval": return .awaitingApproval
-        case "grace": return .graceReadOnly(until: (link.hostProValidUntil ?? .distantPast).addingTimeInterval(7 * CoParentPolicy.day))
+        case "grace": return .graceReadOnly(until: link.nextTransitionAt ?? .distantPast)
         case "frozen":
-            let since = link.proRevokedAt ?? link.hostProValidUntil?.addingTimeInterval(7 * CoParentPolicy.day)
-                ?? link.hostProRefreshedAt
+            let since = link.frozenSince ?? link.hostProRefreshedAt
             return .frozen(since: since)
         case "ended": return .ended(.frozenRetentionExpired)
         case "invite_expired": return .inviteExpired

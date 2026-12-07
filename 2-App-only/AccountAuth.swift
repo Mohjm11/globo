@@ -264,5 +264,6 @@ enum AccountDeletion {
         AuthService.signOutGoogle()
         PushRegistrar.stopLocalDelivery()
         app.eraseEverything()
+        SecureStore.delete("deletion.receipt." + id.uuidString.lowercased())
     }
 }
