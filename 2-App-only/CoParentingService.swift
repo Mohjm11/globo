@@ -270,6 +270,7 @@ final class CoParentingStore {
         identityGeneration = UUID()
         myID = account?.cloudID == nil ? "" : (account?.userID.lowercased() ?? "")
         link = nil
+        widgetAccessUntil = nil
         blob = nil
         role = nil
         isBusy = false
@@ -295,7 +296,11 @@ final class CoParentingStore {
     var isAvailable: Bool { BackendConfig.isConfigured }
     var status: LinkStatus? { link.map { CoParenting.serverStatus(of: $0) } }
 
-    var nextBoundary: Date? { link?.nextTransitionAt }
+    var nextBoundary: Date? {
+        [link?.nextTransitionAt, widgetAccessUntil].compactMap { $0 }.min()
+    }
+
+    private var widgetAccessUntil: Date?
 
     // MARK: Refresh + sync
 
@@ -343,6 +348,8 @@ final class CoParentingStore {
 
     /// Mirrors the cloud state into the App Group so the widget can show/play the shared blob.
     private func applyTogether() {
+        widgetAccessUntil = nil
+        let verifiedAt = Date.now
         guard let link else {
             SharedStore.mutate { s in
                 guard var t = s.together, t.mode != .detachedSolo else { return }
@@ -361,6 +368,8 @@ final class CoParentingStore {
         switch status {
         case .active:
             mode = .active
+            let leaseEnd = verifiedAt.addingTimeInterval(24 * 60 * 60)
+            widgetAccessUntil = min(leaseEnd, link.nextTransitionAt ?? leaseEnd)
         case .graceReadOnly(let until):
             mode = .readOnly
             note = isHost ? "Renew Blobo Pro to keep co-parenting."
@@ -387,8 +396,8 @@ final class CoParentingStore {
                 t.linkAnswers = nil
             }
             t.linkID = link.id
-            t.accessUntil = mode == .active
-                ? (link.hostProLifetime ? .distantFuture : link.nextTransitionAt) : nil
+            t.accessUntil = widgetAccessUntil
+            t.accessVerifiedAt = mode == .active ? verifiedAt : nil
             t.cloudOwnerID = myID
             if let blob {
                 t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)
@@ -517,6 +526,7 @@ final class CoParentingStore {
             t.mode = .detachedSolo
             t.note = nil
             t.accessUntil = nil
+            t.accessVerifiedAt = nil
             t.answerGeneration = UUID()
             s.keptCopy = t
             s.together = nil

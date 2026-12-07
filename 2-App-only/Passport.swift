@@ -83,12 +83,13 @@ enum SpeedFeedEngine {
 
     /// Records a finished run and returns the bonus coins.
     @discardableResult
-    static func finish(score: Int, now: Date = .now, calendar: Calendar = .current) -> Int {
-        let isPro = SharedStore.isPro
+    static func finish(score: Int, isPro: Bool, now: Date = .now, calendar: Calendar = .current) -> Int {
         var earned = 0
         SharedStore.mutate { s in
             let today = calendar.startOfDay(for: now)
-            if s.speedFeedDay != today { s.speedFeedDay = today; s.speedFeedPlaysToday = 0 }
+            let lastRewardDay = s.speedFeedDay ?? .distantPast
+            guard today >= lastRewardDay else { return }
+            if today > lastRewardDay { s.speedFeedDay = today; s.speedFeedPlaysToday = 0 }
             earned = reward(score: score, isPro: isPro, playsToday: s.speedFeedPlaysToday)
             s.speedFeedPlaysToday += 1
             s.earn(earned)
@@ -330,7 +331,7 @@ struct SpeedFeedView: View {
         remaining -= 0.1
         if remaining <= 0 {
             remaining = 0
-            let coins = SpeedFeedEngine.finish(score: score)
+            let coins = SpeedFeedEngine.finish(score: score, isPro: store.isPro)
             state = SharedStore.load()
             phase = .done(score: score, coins: coins)
             if coins > 0 { Haptics.success(); SoundEngine.shared.play(.coin) }
@@ -339,7 +340,7 @@ struct SpeedFeedView: View {
 
     private func answer(_ index: Int, _ q: Question) {
         let correct = index == q.correctIndex
-        AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct, awardCoins: false)
+        AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct, isPro: store.isPro, awardCoins: false)
         if correct {
             score += 1
             mood = .happy

@@ -358,7 +358,10 @@ final class WidgetReadinessTests: XCTestCase {
 
     func testSharedAccessClosesAtExpiry() {
         let expiry = Date(timeIntervalSinceReferenceDate: 7_000)
-        let state = TogetherState(linkID: UUID(), accessUntil: expiry)
+        let verifiedAt = expiry.addingTimeInterval(-60)
+        let state = TogetherState(linkID: UUID(), accessUntil: expiry, accessVerifiedAt: verifiedAt)
+        XCTAssertFalse(state.isPlayable(at: verifiedAt.addingTimeInterval(-1)))
+        XCTAssertFalse(TogetherState(linkID: UUID(), accessUntil: expiry).isPlayable(at: verifiedAt))
         XCTAssertTrue(state.isPlayable(at: expiry.addingTimeInterval(-1)))
         XCTAssertFalse(state.isPlayable(at: expiry))
     }

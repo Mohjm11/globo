@@ -11,7 +11,6 @@ enum SharedConfig {
     // Both Info.plists and entitlements expand the same project setting.
     static let appGroupID = Bundle.main.object(forInfoDictionaryKey: "BloboAppGroupID") as? String
         ?? "group.com.rabihjammal.blobo"
-    static let proCacheKey = "isPro"
 }
 
 struct Feedback: Codable, Equatable {
@@ -188,6 +187,7 @@ enum TogetherMode: String, Codable {
 struct TogetherState: Codable, Equatable {
     var linkID: UUID?
     var accessUntil: Date?
+    var accessVerifiedAt: Date?
     var answerGeneration: UUID?
     var cloudOwnerID: String?
     var linkCoins: Int?
@@ -212,7 +212,10 @@ struct TogetherState: Codable, Equatable {
     func isPlayable(at date: Date) -> Bool {
         if mode == .detachedSolo { return true }
         guard mode == .active else { return false }
-        if linkID != nil { return accessUntil.map { date < $0 } ?? false }
+        if linkID != nil {
+            guard let accessVerifiedAt, let accessUntil else { return false }
+            return accessVerifiedAt <= date && date < accessUntil
+        }
         return true
     }
 }
@@ -226,18 +229,6 @@ enum SharedStore {
         FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: SharedConfig.appGroupID)?
             .appendingPathComponent("sharedState.json")
-    }
-
-    static var proExpiresAt: Date? { defaults.object(forKey: "proExpiresAt") as? Date }
-    static var isPro: Bool { isPro(at: .now) }
-
-    static func isPro(at date: Date) -> Bool {
-        defaults.bool(forKey: SharedConfig.proCacheKey) && (proExpiresAt.map { date < $0 } ?? false)
-    }
-
-    static func cachePro(until: Date?) {
-        defaults.set(until, forKey: "proExpiresAt")
-        defaults.set(until != nil, forKey: SharedConfig.proCacheKey)
     }
 
     private static func decode(_ data: Data?) -> SharedState? {

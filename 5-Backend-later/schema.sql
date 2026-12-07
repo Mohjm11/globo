@@ -586,6 +586,11 @@ begin
     raise exception 'host_not_pro';
   end if;
 
+  if p_outfit is null or p_outfit not in ('none', 'frenchBeret', 'hachimaki', 'tokyoHoodie',
+                      'lederhosen', 'sombrero', 'luchadorMask', 'starCrown') then
+    raise exception 'bad_outfit';
+  end if;
+
   perform public.end_expired_links(uid);
   if exists (select 1 from public.link_memberships where user_id = uid) then
     raise exception 'slot_in_use';
@@ -631,7 +636,7 @@ begin
 
   -- Expected failures return normally so the attempt survives the RPC transaction.
   select * into l from public.co_parent_links where invite_code = p_code for update;
-  if not found or l.revoked_at is not null or l.guest_left_at is not null or l.host_deleted_at is not null then
+  if not found or coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is not null then
     return jsonb_build_object('error', 'invalid_code');
   end if;
   if l.guest_id is not null then return jsonb_build_object('error', 'already_claimed'); end if;
@@ -657,10 +662,19 @@ end $$;
 
 create or replace function public.approve_guest(p_link uuid) returns void
 language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
 begin
-  update public.co_parent_links set guest_approved_at = now()
-   where id = p_link and host_id = auth.uid() and guest_id is not null and guest_approved_at is null
-     and public.link_status(co_parent_links) = 'awaiting_approval';
+  if uid is null then raise exception 'not_signed_in'; end if;
+  -- Serialize with purchase updates, then use wall time after taking the lock.
+  perform pg_advisory_xact_lock(hashtextextended('host-entitlement:' || uid::text, 0));
+  update public.co_parent_links set guest_approved_at = clock_timestamp()
+   where id = p_link and host_id = uid and guest_id is not null and guest_approved_at is null
+     and public.link_status(co_parent_links) = 'awaiting_approval'
+     and guest_requested_at + interval '168 hours' > clock_timestamp()
+     and exists (
+       select 1 from public.host_entitlements e where e.user_id = uid
+         and (e.lifetime or e.valid_until > clock_timestamp())
+     );
   if not found then raise exception 'not_found'; end if;
 end $$;
 
@@ -727,6 +741,14 @@ begin
 
   if p_payload ? 'outfit' then
     b.outfit := p_payload->>'outfit';
+    if b.outfit is null or b.outfit not in ('none', 'frenchBeret', 'hachimaki', 'tokyoHoodie',
+                      'lederhosen', 'sombrero', 'luchadorMask', 'starCrown') then
+      raise exception 'bad_outfit';
+    end if;
+    if b.outfit = 'starCrown' and not exists (
+      select 1 from public.host_entitlements e where e.user_id = uid
+        and (e.lifetime or e.valid_until > clock_timestamp())
+    ) then raise exception 'outfit_requires_pro'; end if;
     b.appearance_updated_at := event_time;
   end if;
 
