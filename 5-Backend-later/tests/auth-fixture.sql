@@ -25,5 +25,5 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 
 grant usage on schema auth to anon, authenticated, service_role;
-alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+alter default privileges in schema public grant execute on functions to anon, authenticated;

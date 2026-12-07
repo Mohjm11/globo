@@ -4,21 +4,20 @@ create extension if not exists dblink;
 select set_config('blobo.test_connection', :'test_connection', false) as connection \gset
 set statement_timeout = '15s';
 
-insert into auth.users (id) values
-  ('9e000000-0000-0000-0000-000000000001'),
-  ('9e000000-0000-0000-0000-000000000002'),
-  ('9e000000-0000-0000-0000-000000000003');
-insert into public.host_entitlements (user_id, lifetime)
-values ('9e000000-0000-0000-0000-000000000001', true);
+create temporary table concurrency_fixture as
+select gen_random_uuid() as host, gen_random_uuid() as guest, gen_random_uuid() as other_guest,
+       gen_random_uuid() as receipt;
+insert into auth.users (id) select unnest(array[host, guest, other_guest]) from concurrency_fixture;
+insert into public.host_entitlements (user_id, lifetime) select host, true from concurrency_fixture;
 
 do $$
 declare
-  host constant uuid := '9e000000-0000-0000-0000-000000000001';
-  guest constant uuid := '9e000000-0000-0000-0000-000000000002';
-  other_guest constant uuid := '9e000000-0000-0000-0000-000000000003';
-  receipt constant uuid := '9e000000-0000-0000-0000-000000000004';
-  first_lease constant uuid := '9e000000-0000-0000-0000-000000000005';
-  next_lease constant uuid := '9e000000-0000-0000-0000-000000000006';
+  host constant uuid := (select f.host from concurrency_fixture f);
+  guest constant uuid := (select f.guest from concurrency_fixture f);
+  other_guest constant uuid := (select f.other_guest from concurrency_fixture f);
+  receipt constant uuid := (select f.receipt from concurrency_fixture f);
+  first_lease constant uuid := gen_random_uuid();
+  next_lease constant uuid := gen_random_uuid();
   l public.co_parent_links;
   result jsonb;
   nudge uuid;
@@ -131,5 +130,10 @@ begin
   perform dblink_disconnect('second');
 end $$;
 
-delete from auth.users where id in ('9e000000-0000-0000-0000-000000000001', '9e000000-0000-0000-0000-000000000003');
-delete from public.account_deletion_receipts where id = '9e000000-0000-0000-0000-000000000004';
+delete from auth.users where id in (select unnest(array[host, guest, other_guest]) from concurrency_fixture);
+delete from public.account_deletion_receipts where id in (select receipt from concurrency_fixture);
+delete from public.abuse_windows where bucket in (
+  select unnest(public.abuse_buckets(user_id))
+  from concurrency_fixture cross join lateral unnest(array[host, guest, other_guest]) as fixture(user_id)
+);
+drop table concurrency_fixture;

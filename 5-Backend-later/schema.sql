@@ -295,6 +295,10 @@ alter table public.apple_transactions enable row level security;
 alter table public.apple_notifications enable row level security;
 alter table public.host_entitlements enable row level security;
 
+revoke all on public.apple_tokens from public, anon, authenticated;
+grant select, update on public.apple_tokens to service_role;
+grant select on public.account_deletion_receipts, public.nudge_deliveries to service_role;
+
 revoke all on public.apple_purchase_lineages, public.apple_transactions,
   public.apple_notifications, public.host_entitlements, public.redeem_attempts from public, anon, authenticated;
 revoke insert, update, delete, truncate, references, trigger

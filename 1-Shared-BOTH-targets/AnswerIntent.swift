@@ -92,7 +92,8 @@ enum WidgetPurchaseAccess {
     static func validUntil() async -> Date? {
         // Keep only the best expiry for a stable account snapshot. A sign-out or
         // coverage change during StoreKit enumeration invalidates the result.
-        guard let access = LocalPurchaseAccess.read() else { return nil }
+        guard let access = LocalPurchaseAccess.read(),
+              access.allowsDeviceOnlyPurchases || !access.coverage.isEmpty else { return nil }
         var best: Date?
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result, let end = access.validUntil(for: transaction) {
