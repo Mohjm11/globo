@@ -4,6 +4,8 @@
 //  Target membership: Widget extension + App.
 
 import AppIntents
+import Foundation
+import Security
 import StoreKit
 import WidgetKit
 
@@ -22,18 +24,80 @@ enum ProProduct: String, CaseIterable {
     }
 }
 
-/// Read StoreKit in the calling process. App Group values are only gameplay data.
+/// The app publishes server-confirmed lineages in the shared Keychain. Each
+/// process also verifies the current StoreKit transaction before granting Pro.
+struct LocalPurchaseAccess: Codable {
+    struct Coverage: Codable, Equatable {
+        let environment: String
+        let originalTransactionId: String
+        let validUntil: Date?
+    }
+
+    var accountID: UUID?
+    var allowsDeviceOnlyPurchases = false
+    var coverage: [Coverage] = []
+
+    func validUntil(for transaction: Transaction) -> Date? {
+        guard transaction.revocationDate == nil, !transaction.isUpgraded,
+              ProProduct(rawValue: transaction.productID) != nil,
+              accountID == nil || transaction.ownershipType == .purchased else { return nil }
+        return validUntil(environment: transaction.environment.rawValue, originalID: transaction.originalID,
+                          token: transaction.appAccountToken, storeExpiry: transaction.expirationDate)
+    }
+
+    func validUntil(environment: String, originalID: UInt64, token: UUID?, storeExpiry: Date?) -> Date? {
+        let storeEnd = storeExpiry ?? .distantFuture
+        guard let accountID else { return allowsDeviceOnlyPurchases && token == nil ? storeEnd : nil }
+        guard token == nil || token == accountID,
+              let match = coverage.first(where: {
+                  $0.environment == environment && $0.originalTransactionId == String(originalID)
+              }) else { return nil }
+        return min(storeEnd, match.validUntil ?? .distantFuture)
+    }
+
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrAccessGroup as String: SharedConfig.appGroupID,
+         kSecAttrService as String: "app.blob.purchase",
+         kSecAttrAccount as String: "current"]
+    }
+
+    static func read() -> Self? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func publish() {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        let value = [kSecValueData as String: data]
+        let query = Self.query
+        let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(item as CFDictionary, nil)
+        } else if status != errSecSuccess {
+            SecItemDelete(query as CFDictionary)
+        }
+    }
+}
+
 enum WidgetPurchaseAccess {
     static func validUntil() async -> Date? {
-        var end: Date?
+        var transactions: [Transaction] = []
         for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result,
-                  transaction.revocationDate == nil, !transaction.isUpgraded,
-                  ProProduct(rawValue: transaction.productID) != nil else { continue }
-            let expiry = transaction.expirationDate ?? .distantFuture
-            if expiry > (end ?? .distantPast) { end = expiry }
+            if case .verified(let transaction) = result { transactions.append(transaction) }
         }
-        return end
+        // Read the session snapshot after the async StoreKit scan so a sign-out
+        // during that scan cannot return coverage from the previous account.
+        guard let access = LocalPurchaseAccess.read() else { return nil }
+        return transactions.compactMap { access.validUntil(for: $0) }.max()
     }
 }
 

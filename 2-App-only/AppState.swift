@@ -12,7 +12,7 @@ import Security
 
 enum LegalVersion {
     static let terms = "2026-12-07.2"
-    static let privacy = "2026-12-07.2"
+    static let privacy = "2026-12-07.3"
 }
 
 // MARK: - Age policy
@@ -170,6 +170,10 @@ final class AppState {
 
     /// Gate for Co-Parenting, CloudKit, sharing, nudges.
     var socialFeaturesEnabled: Bool { tier == .full }
+
+    var purchaseAccount: AuthAccount? { canUseSocialFeatures ? account : nil }
+
+    var allowsDeviceOnlyPro: Bool { tier == .restricted || !BackendConfig.isConfigured }
 
     var canUseSocialFeatures: Bool { onboardingComplete && socialFeaturesEnabled && hasCurrentConsent }
 

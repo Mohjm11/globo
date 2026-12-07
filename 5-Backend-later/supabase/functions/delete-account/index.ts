@@ -133,7 +133,8 @@ Deno.serve(async (req) => {
       if (!checkpoint) return json({ error: "account_deletion_retry" }, 409);
     }
 
-    // The auth deletion triggers the guest scrub and FK cascades in one database transaction.
+    // The auth deletion preserves hashed abuse windows, scrubs guest data and
+    // cascades account rows in one database transaction.
     const { error: deleteUserError } = await admin.auth.admin.deleteUser(user.id);
     checkError(deleteUserError, "Delete auth user");
 

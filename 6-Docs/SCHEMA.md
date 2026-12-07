@@ -32,10 +32,11 @@ birth date is discarded. `restricted` = local-only: no sign-in, no CloudKit, no 
 ### Pro Entitlement (runtime, `StoreManager`)
 | Field | Source |
 |---|---|
-| isPro | `Transaction.currentEntitlements` (verified, not revoked, not expired) |
+| isPro | A current StoreKit entitlement and, for cloud accounts, matching server-verified purchase coverage |
 | activeProductID | annual / monthly / lifetime |
 | expirationDate | nil for lifetime |
-Cached to App Group `isPro` (Bool) for the widget. Nothing about purchases is sent to us.
+The app reconciles signed Apple transactions with the server's purchase ledger. The widget reads the
+current account's verified coverage from the shared Keychain and independently checks StoreKit.
 
 ### Blob (`BlobProfile` + `SharedState`)
 | Field | Type | Notes |

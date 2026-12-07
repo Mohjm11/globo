@@ -4,6 +4,40 @@
 import XCTest
 @testable import BlobApp
 
+final class LocalPurchaseAccessTests: XCTestCase {
+    func testAccountCoverageRequiresTheSameLineageAndEnvironment() {
+        let accountA = UUID()
+        let accountB = UUID()
+        let appleExpiry = Date(timeIntervalSince1970: 1_900_000_000)
+        let coverage = LocalPurchaseAccess.Coverage(environment: "Sandbox", originalTransactionId: "42",
+                                                    validUntil: nil)
+        let owner = LocalPurchaseAccess(accountID: accountA, coverage: [coverage])
+        XCTAssertEqual(owner.validUntil(environment: "Sandbox", originalID: 42, token: accountA,
+                                        storeExpiry: appleExpiry), appleExpiry)
+        XCTAssertNotNil(owner.validUntil(environment: "Sandbox", originalID: 42, token: nil, storeExpiry: nil))
+        XCTAssertNil(owner.validUntil(environment: "Sandbox", originalID: 42, token: accountB, storeExpiry: nil))
+        XCTAssertNil(owner.validUntil(environment: "Production", originalID: 42, token: nil, storeExpiry: nil))
+        XCTAssertNil(owner.validUntil(environment: "Sandbox", originalID: 43, token: nil, storeExpiry: nil))
+        let otherAccount = LocalPurchaseAccess(accountID: accountB)
+        XCTAssertNil(otherAccount.validUntil(environment: "Sandbox", originalID: 42, token: nil, storeExpiry: nil))
+        let signedOut = LocalPurchaseAccess()
+        XCTAssertNil(signedOut.validUntil(environment: "Sandbox", originalID: 42, token: nil, storeExpiry: nil))
+    }
+
+    func testStoreKitAndServerCoverageBothLimitAccess() {
+        let appleExpiry = Date(timeIntervalSince1970: 1_900_000_000)
+        let serverExpiry = Date(timeIntervalSince1970: 1_893_456_000)
+        let coverage = LocalPurchaseAccess.Coverage(environment: "Sandbox", originalTransactionId: "42",
+                                                    validUntil: serverExpiry)
+        let owner = LocalPurchaseAccess(accountID: UUID(), coverage: [coverage])
+        XCTAssertEqual(owner.validUntil(environment: "Sandbox", originalID: 42, token: nil,
+                                        storeExpiry: appleExpiry), serverExpiry)
+        let deviceOnly = LocalPurchaseAccess(allowsDeviceOnlyPurchases: true)
+        XCTAssertNotNil(deviceOnly.validUntil(environment: "Sandbox", originalID: 42, token: nil, storeExpiry: nil))
+        XCTAssertNil(deviceOnly.validUntil(environment: "Sandbox", originalID: 42, token: UUID(), storeExpiry: nil))
+    }
+}
+
 final class CoParentingTests: XCTestCase {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     let day: TimeInterval = 86_400

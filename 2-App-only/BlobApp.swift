@@ -22,20 +22,28 @@ struct BlobApp: App {
                 .environment(store)
                 .environment(coStore)
                 .task {
-                    store.cloudAccount = { [appState] in
-                        appState.canUseSocialFeatures ? appState.account : nil
-                    }
+                    updatePurchaseAccount()
                     store.reportCloudError = { [coStore] error in
                         coStore.errorMessage = CoParentingError(error).errorDescription
                     }
                     await store.start()                  // Transaction.updates + entitlements
                 }
                 .onAppear {
-                    appState.cloudIdentityDidChange = { [coStore] account in coStore.resetIdentity(account) }
+                    appState.cloudIdentityDidChange = { [weak appState, store, coStore] account in
+                        store.setPurchaseAccount(appState?.purchaseAccount,
+                                                 allowsDeviceOnlyPurchases: appState?.allowsDeviceOnlyPro ?? false)
+                        coStore.resetIdentity(account)
+                    }
+                    updatePurchaseAccount()
                     coStore.resetIdentity(appState.account)
                 }
-                .task(id: appState.canUseSocialFeatures ? appState.account?.signedInAt : nil) {
+                .task(id: appState.purchaseAccount?.signedInAt) {
+                    updatePurchaseAccount()
                     await refreshCloud(reconcile: true)
+                }
+                .onChange(of: appState.allowsDeviceOnlyPro) {
+                    updatePurchaseAccount()
+                    Task { await store.refreshEntitlements() }
                 }
                 .task(id: coStore.nextBoundary) {
                     guard let date = coStore.nextBoundary, date > .now else { return }
@@ -46,11 +54,10 @@ struct BlobApp: App {
                 }
                 .task { await appState.refreshAppleCredentialState() }
                 .onChange(of: scenePhase) { _, phase in
-                    // Keep the widget's Pro flag and the Co-Parenting state fresh.
                     if phase == .active {
                         Task {
                             await store.refreshEntitlements()
-                            await refreshCloud()
+                            await refreshCloud(reconcile: true)
                         }
                     }
                 }
@@ -58,6 +65,10 @@ struct BlobApp: App {
                 .onOpenURL { _ = GIDSignIn.sharedInstance.handle($0) }
                 #endif
         }
+    }
+
+    private func updatePurchaseAccount() {
+        store.setPurchaseAccount(appState.purchaseAccount, allowsDeviceOnlyPurchases: appState.allowsDeviceOnlyPro)
     }
 
     /// Only does anything when signed in and the cloud is configured.

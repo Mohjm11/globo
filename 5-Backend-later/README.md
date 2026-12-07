@@ -87,9 +87,10 @@ account. Handle account recovery through a reviewed support process.
 ## Verification
 
 Run `tests/backend-security.sql` against a disposable PostgreSQL database with the Supabase schema and
-`schema.sql` applied. It rolls back its fixture data. In Sandbox, also test an unsigned-in purchase
-followed by sign-in, a renewal followed by an older notification, a refund, and removal/leave from two
-devices. Check that a pending guest sees only the status, and that a guest can keep a cached local copy after
+`schema.sql` applied. It rolls back its fixture data. In Sandbox, sign in to Blobo Account A and purchase Pro. On the same Apple ID,
+sign out and switch to Blobo Account B. Verify that the app and widget deny Account B Pro even after
+a restore. Switch back to A and confirm access returns. Also test restoring a previously unclaimed
+purchase, a renewal followed by an older notification, a refund, and removal or leave from two devices. Check that a pending guest sees only the status, and that a guest can keep a cached local copy after
 losing cloud access.
 
 The free tier pauses a project after inactivity and has usage limits. The app refreshes on foreground and
@@ -119,10 +120,16 @@ requests expire after seven days, and frozen memberships end after 180 days. Sch
 persist expiry even when neither participant opens the app. The schema places pgcrypto in
 `extensions`.
 
-Shared activity uses installation-level cumulative counters. Existing server totals are the
-starting baseline. Existing snapshots start new installation counters, and writes receive an
-activity or appearance timestamp from PostgreSQL. A detached copy is selectable separately as
-**My saved blob** in Widget settings.
+Shared activity uses installation-level cumulative counters. PostgreSQL bounds new coins at ten
+per new answer in multiples of five. A link-wide member budget accrues at two answers per
+15 minutes from approval with an initial eight-answer allowance. It applies across installation IDs and allows
+offline batches. Existing totals are retained, and PostgreSQL supplies activity timestamps.
+A detached copy remains selectable as **My saved blob** in Widget settings.
+
+Cloud Pro requires both a verified StoreKit entitlement and server coverage for the matching
+environment and original transaction ID. The app obtains coverage for the signed-in account and
+shares it with the widget through the shared Keychain access group. Device-only builds and the
+restricted tier can still use their tokenless StoreKit purchases.
 
 Redeploy `nudge` and `delete-account` with their function-specific gateway settings from
 `supabase/config.toml`. Devices register again after the upgrade with the APNs environment
@@ -132,7 +139,12 @@ registration until the device registers again or APNs invalidates the token.
 
 Nudges and delivery targets commit in one transaction. APNs runs after commit. Set a random
 `NUDGE_WORKER_SECRET` and schedule an HTTPS POST to `/functions/v1/nudge`, passing the
-secret in `X-Nudge-Worker-Secret` from a protected scheduler secret, to retry pending delivery.
+secret in `X-Nudge-Worker-Secret` from a protected scheduler secret, to retry pending delivery
+and purge expired abuse windows. A deployment without the worker should schedule
+`select public.prune_abuse_windows();` with an admin-owned Supabase Cron job. The database derives
+the window keys from verified Apple and Google subjects using a private HMAC key. Invite attempts
+expire after ten minutes, nudges after four hours, and the host invite cooldown after seven days.
+Those windows survive recreation with the same provider identity, even though account records cascade on deletion.
 A retry can reuse the same APNs ID. Delivery can be repeated if Apple accepts a push and the
 database acknowledgement fails. Pending nudges expire after four hours. Purge nudge history
 after the cooldown window, and purge deletion receipts after the confirmation window you
