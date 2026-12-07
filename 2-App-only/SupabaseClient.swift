@@ -108,6 +108,7 @@ extension JSONDecoder {
 
 actor SupabaseClient {
     static let shared = SupabaseClient()
+    static let sessionRejectedNotification = Notification.Name("BloboSupabaseSessionRejected")
     @TaskLocal static var expectedUserID: UUID?
     private static let sessionKey = "supabase.session"
     private var session: SupabaseSession?
@@ -194,6 +195,12 @@ actor SupabaseClient {
         invalidateGeneration()
         session = nil
         SecureStore.delete(Self.sessionKey)
+    }
+
+    private func rejectSession() {
+        guard let userID = session?.userID else { return }
+        clearSession()
+        NotificationCenter.default.post(name: Self.sessionRejectedNotification, object: userID)
     }
 
     private func invalidateGeneration() {
@@ -311,7 +318,7 @@ actor SupabaseClient {
                     store(refreshed)
                     return refreshed
                 } catch BackendError.refreshRejected {
-                    if generation == attempt { clearSession() }
+                    if generation == attempt { rejectSession() }
                     throw BackendError.notSignedIn
                 }
             }
@@ -384,7 +391,7 @@ actor SupabaseClient {
                 throw BackendError.refreshRejected
             }
             if useSession && http.statusCode == 401 {
-                clearSession()
+                if session?.accessToken == bearer { rejectSession() }
                 throw BackendError.notSignedIn
             }
             if message == "apple_reauthorization_required" { throw BackendError.appleReauthorization }

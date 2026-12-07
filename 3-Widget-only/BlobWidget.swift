@@ -390,7 +390,7 @@ struct BlobWidgetView: View {
 // MARK: - Widget + bundle
 
 struct BlobWidget: Widget {
-    static let kind = "BlobWidget"
+    static let kind = SharedConfig.widgetKind
 
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: Self.kind, intent: BlobWidgetConfigIntent.self,

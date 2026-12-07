@@ -154,51 +154,57 @@ enum AnswerEngine {
 
     static func submit(questionID: String, slotID: String, windowID: String, generation: String, choice: Int,
                        slot: BlobChoice = .mine, isPro: Bool, now: Date = .now) {
-        SharedStore.mutate { s in
-            guard generation == Self.generation(for: slot, state: s),
-                  let window = SlotScheduler.current(at: now, state: s, isPro: isPro), window.id == slotID, window.answerWindowID == windowID,
-                  let language = slot == .mine ? s.language : s.slotState(slot)?.language,
-                  let question = QuestionEngine.question(slot: window, language: language, state: s),
-                  question.id == questionID, question.choices.indices.contains(choice) else { return }
-            let cardID = question.cardID
-            let isCorrect = choice == question.correctIndex
-            if slot != .mine {
-                guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID.map({ $0 < slotID }) ?? true else { return }
-                if slot == .second && !isPro { return }
-            } else {
-                guard s.answeredSlotID.map({ $0 < slotID }) ?? true else { return }   // ignore double taps
+        SharedStore.mutate { state in
+            submit(questionID: questionID, slotID: slotID, windowID: windowID, generation: generation,
+                   choice: choice, slot: slot, isPro: isPro, now: now, state: &state)
+        }
+    }
+
+    static func submit(questionID: String, slotID: String, windowID: String, generation: String, choice: Int,
+                       slot: BlobChoice, isPro: Bool, now: Date, state s: inout SharedState) {
+        guard generation == Self.generation(for: slot, state: s),
+              let window = SlotScheduler.current(at: now, state: s, isPro: isPro), window.id == slotID, window.answerWindowID == windowID,
+              let language = slot == .mine ? s.language : s.slotState(slot)?.language,
+              let question = QuestionEngine.question(slot: window, language: language, state: s),
+              question.id == questionID, question.choices.indices.contains(choice) else { return }
+        let cardID = question.cardID
+        let isCorrect = choice == question.correctIndex
+        if slot != .mine {
+            guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID.map({ $0 < slotID }) ?? true else { return }
+            if slot == .second && !isPro { return }
+        } else {
+            guard s.answeredSlotID.map({ $0 < slotID }) ?? true else { return }   // ignore double taps
+        }
+
+        var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)
+        SM2.review(&card, correct: isCorrect, now: now)
+        s.cards[cardID] = card
+
+        let earned = isCorrect ? baseCoins * (isPro ? 2 : 1) : 0
+        s.earn(earned)
+        s.totalAnswered = SharedState.add(1, to: s.totalAnswered)
+        if isCorrect { s.totalCorrect = SharedState.add(1, to: s.totalCorrect) }
+        s.recordActivity(at: now, isPro: isPro)
+        s.lastWordID = cardID
+
+        let entry = VocabLibrary.shared.entry(id: cardID, language: slot == .mine ? s.language : s.slotState(slot)?.language)
+        let feedback = Feedback(slotID: slotID, cardID: cardID, wasCorrect: isCorrect,
+                                answeredAt: now, coinsEarned: earned,
+                                prompt: entry?.text ?? "", meaning: entry?.meaning ?? "")
+        if slot != .mine, var t = s.slotState(slot) {
+            if slot == .together, t.linkID != nil, t.cloudOwnerID != nil {
+                t.linkCoins = SharedState.add(earned, to: t.linkCoins ?? 0)
+                t.linkAnswers = SharedState.add(1, to: t.linkAnswers ?? 0)
             }
-
-            var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)
-            SM2.review(&card, correct: isCorrect, now: now)
-            s.cards[cardID] = card
-
-            let earned = isCorrect ? baseCoins * (isPro ? 2 : 1) : 0
-            s.earn(earned)
-            s.totalAnswered = SharedState.add(1, to: s.totalAnswered)
-            if isCorrect { s.totalCorrect = SharedState.add(1, to: s.totalCorrect) }
-            s.recordActivity(at: now, isPro: isPro)
-            s.lastWordID = cardID
-
-            let entry = VocabLibrary.shared.entry(id: cardID, language: slot == .mine ? s.language : s.slotState(slot)?.language)
-            let feedback = Feedback(slotID: slotID, cardID: cardID, wasCorrect: isCorrect,
-                                    answeredAt: now, coinsEarned: earned,
-                                    prompt: entry?.text ?? "", meaning: entry?.meaning ?? "")
-            if slot != .mine, var t = s.slotState(slot) {
-                if slot == .together, t.linkID != nil, t.cloudOwnerID != nil {
-                    t.linkCoins = SharedState.add(earned, to: t.linkCoins ?? 0)
-                    t.linkAnswers = SharedState.add(1, to: t.linkAnswers ?? 0)
-                }
-                t.answeredSlotID = slotID
-                t.lastAnsweredAt = now
-                t.feedback = feedback
-                StreakRules.apply(streak: &t.streak, lastDay: &t.lastActiveDay, now: now, isPro: isPro)
-                s.setSlot(slot, t)
-            } else {
-                s.answeredSlotID = slotID
-                s.lastAnsweredAt = now
-                s.feedback = feedback
-            }
+            t.answeredSlotID = slotID
+            t.lastAnsweredAt = now
+            t.feedback = feedback
+            StreakRules.apply(streak: &t.streak, lastDay: &t.lastActiveDay, now: now, isPro: isPro)
+            s.setSlot(slot, t)
+        } else {
+            s.answeredSlotID = slotID
+            s.lastAnsweredAt = now
+            s.feedback = feedback
         }
     }
 }

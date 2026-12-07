@@ -8,6 +8,7 @@ import Foundation
 import WidgetKit
 
 enum SharedConfig {
+    static let widgetKind = "BlobWidget"
     // Both Info.plists and entitlements expand the same project setting.
     static let appGroupID = Bundle.main.object(forInfoDictionaryKey: "BloboAppGroupID") as? String
         ?? "group.com.rabihjammal.blobo"
@@ -68,6 +69,7 @@ struct SharedState: Codable {
 
     // Shared "Together" blob (Co-Parenting). Separate from the personal blob above.
     var together: TogetherState?
+    var pendingLinkActivity: PendingLinkActivity?
     var keptCopy: TogetherState?
     // Pro: a second blob in another language (a TogetherState used as a solo slot).
     var second: TogetherState?
@@ -84,7 +86,7 @@ struct SharedState: Codable {
         case totalAnswered, totalCorrect, coins, streak, lastActiveDay, lastAnsweredAt
         case unlockedItems, roomTheme, lastReviveAt, practiceCoinsDay, practiceCoinsToday
         case askIntervalMinutes, activeStartHour, activeEndHour
-        case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second, keptCopy
+        case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second, keptCopy, pendingLinkActivity
     }
 
     init(from decoder: Decoder) throws {
@@ -117,6 +119,7 @@ struct SharedState: Codable {
         speedFeedDay = try c.decodeIfPresent(Date.self, forKey: .speedFeedDay)
         speedFeedPlaysToday = try v(.speedFeedPlaysToday, 0)
         together = try c.decodeIfPresent(TogetherState.self, forKey: .together)
+        pendingLinkActivity = try c.decodeIfPresent(PendingLinkActivity.self, forKey: .pendingLinkActivity)
         keptCopy = try c.decodeIfPresent(TogetherState.self, forKey: .keptCopy)
         if together?.mode == .detachedSolo {
             keptCopy = keptCopy ?? together
@@ -225,6 +228,15 @@ struct TogetherState: Codable, Equatable {
     }
 }
 
+/// Keep only the cumulative counters and last answered slot through reauthentication.
+struct PendingLinkActivity: Codable {
+    let linkID: UUID
+    let ownerID: String
+    let coins: Int
+    let answers: Int
+    let answeredSlotID: String?
+}
+
 /// Batch app-side updates. The timeline provider never requests a reload, and
 /// WidgetKit automatically refreshes an interactive widget after an answer.
 enum WidgetRefresh {
@@ -236,7 +248,7 @@ enum WidgetRefresh {
             scheduled = true
             try? await Task.sleep(for: .milliseconds(500))
             scheduled = false
-            WidgetCenter.shared.reloadTimelines(ofKind: "BlobWidget")
+            WidgetCenter.shared.reloadTimelines(ofKind: SharedConfig.widgetKind)
         }
     }
 }

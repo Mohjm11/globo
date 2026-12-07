@@ -4,6 +4,7 @@
 
 import SwiftUI
 import Network
+import Combine
 #if canImport(GoogleSignIn)
 import GoogleSignIn
 #endif
@@ -41,6 +42,12 @@ struct BlobApp: App {
                 .task(id: appState.purchaseAccount?.signedInAt) {
                     updatePurchaseAccount()
                     await refreshCloud(reconcile: true)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: SupabaseClient.sessionRejectedNotification)
+                    .receive(on: RunLoop.main)) { notification in
+                    guard let id = notification.object as? UUID,
+                          let account = appState.account, account.cloudID == id else { return }
+                    Task { await clearExpiredSession(for: account) }
                 }
                 .onChange(of: appState.allowsDeviceOnlyPro) {
                     updatePurchaseAccount()
@@ -99,9 +106,7 @@ struct BlobApp: App {
         guard !Task.isCancelled, appState.account?.signedInAt == account.signedInAt else { return }
         guard let accountID = account.cloudID, currentUser == accountID else {
             if currentUser == nil {
-                PushRegistrar.stopLocalDelivery()
-                AuthService.signOutGoogle()
-                appState.signOut()
+                await clearExpiredSession(for: account)
             }
             return
         }
@@ -121,9 +126,15 @@ struct BlobApp: App {
         if hasSession {
             await PushRegistrar.registerIfAuthorized()
         } else {
-            PushRegistrar.stopLocalDelivery()
-            AuthService.signOutGoogle()
-            appState.signOut()
+            await clearExpiredSession(for: account)
         }
+    }
+
+    private func clearExpiredSession(for account: AuthAccount) async {
+        guard await SupabaseClient.shared.userID == nil,
+              appState.account?.signedInAt == account.signedInAt else { return }
+        PushRegistrar.stopLocalDelivery()
+        AuthService.signOutGoogle()
+        appState.signOut()
     }
 }

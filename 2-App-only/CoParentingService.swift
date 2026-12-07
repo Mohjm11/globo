@@ -270,7 +270,7 @@ final class CoParentingStore {
     @ObservationIgnored private var myID = ""
     @ObservationIgnored private var identityGeneration = UUID()
     @ObservationIgnored private var refreshRequest = UUID()
-    @ObservationIgnored private var pendingNudge: (link: UUID, kind: NudgeKind, request: UUID)?
+    @ObservationIgnored private var pendingNudge: (link: UUID, kind: NudgeKind, request: UUID, sentAt: Date)?
 
     func resetIdentity(_ account: AuthAccount?) {
         identityGeneration = UUID()
@@ -287,6 +287,12 @@ final class CoParentingStore {
         SharedStore.mutate { state in
             if let snapshot = state.together, snapshot.mode != .detachedSolo,
                myID.isEmpty || snapshot.cloudOwnerID != myID {
+                if let linkID = snapshot.linkID, let ownerID = snapshot.cloudOwnerID,
+                   let answers = snapshot.linkAnswers, answers > 0 {
+                    state.pendingLinkActivity = PendingLinkActivity(linkID: linkID, ownerID: ownerID,
+                                                                   coins: snapshot.linkCoins ?? 0, answers: answers,
+                                                                   answeredSlotID: snapshot.answeredSlotID)
+                }
                 state.together = nil
             }
         }
@@ -349,6 +355,9 @@ final class CoParentingStore {
             r.streak = max(r.streak, t.streak)
             r.lastActiveDay = t.lastActiveDay ?? r.lastActiveDay
             r.lastAnsweredAt = t.lastAnsweredAt ?? r.lastAnsweredAt
+        } else if let pending = state.pendingLinkActivity, pending.linkID == linkID, pending.ownerID == myID {
+            r.coinsByUser[myID] = pending.coins
+            r.answeredByUser[myID] = pending.answers
         }
         r.appearanceUpdatedAt = .distantPast
         return r
@@ -410,6 +419,11 @@ final class CoParentingStore {
             if let blob {
                 t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)
                 t.linkAnswers = max(t.linkAnswers ?? 0, blob.deviceAnswers ?? 0)
+                if mode == .active, let pending = s.pendingLinkActivity,
+                   pending.linkID == link.id, pending.ownerID == myID {
+                    t.answeredSlotID = [t.answeredSlotID, pending.answeredSlotID].compactMap { $0 }.max()
+                    s.pendingLinkActivity = nil
+                }
                 t.language = blob.language
                 t.name = blob.name
                 t.outfit = blob.outfit
@@ -507,14 +521,20 @@ final class CoParentingStore {
         guard let link else { return }
         await run { generation in
             let request: UUID
-            if let pendingNudge, pendingNudge.link == link.id, pendingNudge.kind == kind {
+            if let pendingNudge, pendingNudge.link == link.id, pendingNudge.kind == kind,
+               Date.now.timeIntervalSince(pendingNudge.sentAt) < 4 * 3600 {
                 request = pendingNudge.request
             } else {
                 request = UUID()
-                pendingNudge = (link.id, kind, request)
+                pendingNudge = (link.id, kind, request, .now)
             }
-            try await service.sendNudge(linkID: link.id, kind: kind, requestID: request)
-            if isCurrent(generation) { pendingNudge = nil }
+            do {
+                try await service.sendNudge(linkID: link.id, kind: kind, requestID: request)
+                if isCurrent(generation) { pendingNudge = nil }
+            } catch where CoParentingError(error) == .nudgeCooldown {
+                if isCurrent(generation) { pendingNudge = nil }
+                throw error
+            }
         }
     }
 

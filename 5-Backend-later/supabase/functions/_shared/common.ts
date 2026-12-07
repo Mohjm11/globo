@@ -72,8 +72,15 @@ export function serveJSON(
   };
 }
 
+const backendFetch: typeof fetch = (input, init) => {
+  const deadline = AbortSignal.timeout(10_000);
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  return fetch(input, { ...init, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+};
+
 export function adminClient(): SupabaseClient {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    global: { fetch: backendFetch },
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
 }
@@ -81,7 +88,7 @@ export function adminClient(): SupabaseClient {
 /** Client that acts AS the caller (so RPCs see auth.uid()). */
 export function userClient(req: Request): SupabaseClient {
   return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
-    global: { headers: { Authorization: req.headers.get("Authorization")! } },
+    global: { fetch: backendFetch, headers: { Authorization: req.headers.get("Authorization")! } },
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
 }
@@ -90,7 +97,9 @@ export async function requireUser(req: Request): Promise<User> {
   const token = req.headers.get("Authorization")?.match(/^Bearer ([^\s]+)$/i)?.[1];
   if (!token) throw json({ error: "not_signed_in" }, 401);
   const { data, error } = await userClient(req).auth.getUser(token);
-  if (error?.status && error.status >= 500) throw json({ error: "auth_unavailable" }, 503);
+  if (error && (!error.status || error.status === 429 || error.status >= 500)) {
+    throw json({ error: "auth_unavailable" }, 503);
+  }
   if (error || !data.user) throw json({ error: "not_signed_in" }, 401);
   return data.user;
 }

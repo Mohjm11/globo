@@ -451,6 +451,29 @@ final class LaunchHardeningTests: XCTestCase {
         XCTAssertLessThan(card.intervalDays, Int.max)
     }
 
+    func testOfflineAnswerReplayDoesNotGrantCoinsTwice() throws {
+        let day = Calendar.current.startOfDay(for: .now)
+        let now = try XCTUnwrap(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: day))
+        var state = SharedState()
+        state.language = .french
+        state.createdAt = day
+        let slot = try XCTUnwrap(SlotScheduler.current(at: now, state: state, isPro: false))
+        let question = try XCTUnwrap(QuestionEngine.question(slot: slot, language: .french, state: state))
+        let generation = AnswerEngine.generation(for: .mine, state: state)
+        func answer(_ state: inout SharedState) {
+            AnswerEngine.submit(questionID: question.id, slotID: slot.id, windowID: slot.answerWindowID,
+                                generation: generation, choice: question.correctIndex, slot: .mine,
+                                isPro: false, now: now, state: &state)
+        }
+
+        answer(&state)
+        var reopened = try JSONDecoder().decode(SharedState.self, from: JSONEncoder().encode(state))
+        answer(&reopened)
+        XCTAssertEqual(reopened.totalAnswered, 1)
+        XCTAssertEqual(reopened.coins, AnswerEngine.baseCoins)
+        XCTAssertEqual(reopened.cards[question.cardID]?.repetitions, 1)
+    }
+
     func testOfflineShopRetryDoesNotSpendCoinsTwice() throws {
         let item = try XCTUnwrap(Catalog.items.first { $0.id == "outfit.tokyoHoodie" })
         var state = SharedState()
@@ -460,6 +483,23 @@ final class LaunchHardeningTests: XCTestCase {
         var reopened = try JSONDecoder().decode(SharedState.self, from: stored)
         XCTAssertEqual(ShopEngine.buy(item, state: &reopened, isPro: false).err, .alreadyOwned)
         XCTAssertEqual(reopened.coins, item.price)
+    }
+
+    func testPendingOfflineActivityOnlyReplaysForItsOwnerAndLink() {
+        let linkID = UUID()
+        let ownerID = UUID().uuidString.lowercased()
+        var state = SharedState()
+        state.pendingLinkActivity = PendingLinkActivity(linkID: linkID, ownerID: ownerID,
+                                                       coins: 10, answers: 2, answeredSlotID: "20261207-0480")
+        let record = SharedBlobRecord(blobID: UUID(), name: "Mochi", outfit: .none, skinHex: 1,
+                                      appearanceUpdatedAt: .now)
+        let restored = CoParentingStore.localRecord(base: record, linkID: linkID, myID: ownerID, state: state)
+        XCTAssertEqual(restored.coinsByUser[ownerID], 10)
+        XCTAssertEqual(restored.answeredByUser[ownerID], 2)
+        XCTAssertTrue(CoParentingStore.localRecord(base: record, linkID: UUID(), myID: ownerID, state: state)
+            .answeredByUser.isEmpty)
+        XCTAssertTrue(CoParentingStore.localRecord(base: record, linkID: linkID, myID: "different", state: state)
+            .answeredByUser.isEmpty)
     }
 
     func testBackendResponsesExposeOnlyRecognizedCodes() {
