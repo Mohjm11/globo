@@ -188,7 +188,7 @@ enum CoParenting {
     static func hostProIsValid(_ link: CoParentLink, now: Date) -> Bool {
         if link.proRevokedAt != nil { return false }
         if link.hostProLifetime { return true }
-        return now <= (link.hostProValidUntil ?? .distantPast)
+        return now < (link.hostProValidUntil ?? .distantPast)
     }
 
     static func serverStatus(of link: CoParentLink) -> LinkStatus {

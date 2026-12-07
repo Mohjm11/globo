@@ -69,6 +69,12 @@ begin
     assert sqlerrm = 'not_signed_in';
   end;
 
+  perform set_config('request.jwt.claims', jsonb_build_object('session_id', device2)::text, true);
+  perform public.register_device_token('deadbeef', 'production', device2);
+  perform set_config('request.jwt.claims', jsonb_build_object('session_id', device1)::text, true);
+  perform public.unregister_device_token(device2);
+  assert (select session_id = device2 from public.device_tokens where token = 'deadbeef' and environment = 'production');
+
   assert public.prepare_account_deletion(receipt, guest);
   assert public.prepare_account_deletion(receipt, guest);
   assert not public.prepare_account_deletion(receipt, host);
