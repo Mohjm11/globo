@@ -70,6 +70,8 @@ async function deliver(event: string, kind: string, sender: string | null): Prom
 
 async function drain() {
   const admin = adminClient();
+  const { error: pruneError } = await admin.rpc("prune_abuse_windows");
+  if (pruneError) throw pruneError;
   const { data, error } = await admin.rpc("pending_nudge_events");
   if (error) throw error;
   const results = await Promise.allSettled((data ?? []).map(
@@ -95,6 +97,7 @@ Deno.serve(async (req) => {
       p_link: body.link_id, p_kind: body.kind,
     });
     if (insertError) {
+      if (insertError.message === "nudge_cooldown") return json({ error: "nudge_cooldown" }, 429);
       if (insertError.code === "P0001") return json({ error: insertError.message }, 400);
       throw insertError;
     }

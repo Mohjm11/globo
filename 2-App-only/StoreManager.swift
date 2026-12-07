@@ -38,7 +38,11 @@ final class StoreManager {
     private(set) var willAutoRenew: Bool?
     private(set) var trialEligibleIDs: Set<String> = []
 
-    @ObservationIgnored var cloudAccount: (() -> AuthAccount?)?
+    @ObservationIgnored private var access = LocalPurchaseAccess()
+    @ObservationIgnored private var account: AuthAccount?
+    @ObservationIgnored private var accountGeneration = UUID()
+    @ObservationIgnored private var coverageRead = UUID()
+    @ObservationIgnored private var hasPublishedAccess = false
     @ObservationIgnored var reportCloudError: ((Error) -> Void)?
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var entitlementRead = UUID()
@@ -47,6 +51,24 @@ final class StoreManager {
     deinit { updatesTask?.cancel(); expiryTask?.cancel() }
 
     // MARK: Lifecycle
+
+    func setPurchaseAccount(_ account: AuthAccount?, allowsDeviceOnlyPurchases: Bool) {
+        guard !hasPublishedAccess || account?.cloudID != self.account?.cloudID
+            || account?.signedInAt != self.account?.signedInAt
+            || allowsDeviceOnlyPurchases != access.allowsDeviceOnlyPurchases else { return }
+        self.account = account
+        accountGeneration = UUID()
+        entitlementRead = UUID()
+        expiryTask?.cancel()
+        verifiedUntil = nil
+        activeProductID = nil
+        expirationDate = nil
+        willAutoRenew = nil
+        access = LocalPurchaseAccess(accountID: account?.cloudID, allowsDeviceOnlyPurchases: allowsDeviceOnlyPurchases)
+        access.publish()
+        hasPublishedAccess = true
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 
     /// Call once at launch. Listening starts first so no transaction is missed.
     func start() async {
@@ -90,17 +112,26 @@ final class StoreManager {
 
     // MARK: Purchase / Restore
 
-    /// `accountToken` = the user's cloud UUID. It lets App Store Server Notifications map a purchase to a host.
-    func purchase(_ product: Product, accountToken: UUID? = nil) async -> PurchaseOutcome {
+    func purchase(_ product: Product) async -> PurchaseOutcome {
+        let accountToken = access.accountID
+        guard accountToken != nil || access.allowsDeviceOnlyPurchases else {
+            return .failed("Sign in to your Blobo account to purchase Pro.")
+        }
+        let generation = accountGeneration
         do {
             let options: Set<Product.PurchaseOption> = accountToken.map { [.appAccountToken($0)] } ?? []
             switch try await product.purchase(options: options) {
             case .success(let proof):
                 if case .verified(let transaction) = proof {
                     await transaction.finish()
-                    await refreshEntitlements()
-                    await syncCloudPurchase(proof)
-                    return .success
+                    guard generation == accountGeneration else { throw BackendError.accountMismatch }
+                    if let account {
+                        try await reconcilePurchases(userID: account.userID, proof: proof)
+                    } else {
+                        await refreshEntitlements()
+                    }
+                    guard generation == accountGeneration else { throw BackendError.accountMismatch }
+                    return isPro ? .success : .failed("Your purchase is complete. Try Restore Purchases to verify Pro.")
                 }
                 if case .unverified(_, let error) = proof { return .failed(error.localizedDescription) }
                 return .failed("The purchase could not be verified.")
@@ -119,15 +150,27 @@ final class StoreManager {
     /// Required by App Store Review Guideline 3.1.1: shown on the paywall AND in Settings.
     func restore() async -> RestoreOutcome {
         do {
+            let generation = accountGeneration
+            guard access.accountID != nil || access.allowsDeviceOnlyPurchases else {
+                return .failed("Sign in to your Blobo account to restore Pro.")
+            }
             try await AppStore.sync()
-            await refreshEntitlements()
-            await syncCloudPurchase()
+            guard generation == accountGeneration else { throw BackendError.accountMismatch }
+            if let account {
+                try await reconcilePurchases(userID: account.userID)
+            } else {
+                await refreshEntitlements()
+            }
+            guard generation == accountGeneration else { throw BackendError.accountMismatch }
             if isPro { return .restored }
             var foundPurchase = false
             for product in ProProduct.allCases {
+                guard generation == accountGeneration else { throw BackendError.accountMismatch }
                 if case .verified(let transaction)? = await Transaction.latest(for: product.rawValue) {
+                    guard generation == accountGeneration else { throw BackendError.accountMismatch }
                     foundPurchase = true
-                    if let expiry = transaction.expirationDate, expiry <= .now, transaction.revocationDate == nil {
+                    if access.validUntil(for: transaction) != nil,
+                       let expiry = transaction.expirationDate, expiry <= .now {
                         return .expired
                     }
                 }
@@ -143,42 +186,25 @@ final class StoreManager {
     func refreshEntitlements() async {
         let read = UUID()
         entitlementRead = read
+        let scope = access
         var best: Transaction?
-        let defaults = UserDefaults(suiteName: AppState.appGroupID)
-        var lastEnd = defaults?.object(forKey: "lastSubscriptionEnd") as? Date
-
-        for product in ProProduct.allCases {
-            if case .verified(let latest)? = await Transaction.latest(for: product.rawValue),
-               latest.revocationDate == nil, let expiry = latest.expirationDate,
-               expiry > (lastEnd ?? .distantPast) {
-                lastEnd = expiry
-            }
-        }
-
+        var activeUntil: Date?
         for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result,
-                  transaction.revocationDate == nil, !transaction.isUpgraded,
-                  ProProduct(rawValue: transaction.productID) != nil else { continue }
-            if let expiry = transaction.expirationDate, expiry > (lastEnd ?? .distantPast) {
-                lastEnd = expiry
-            }
-            let expiry = transaction.expirationDate ?? .distantFuture
-            if expiry > .now, best == nil || expiry > (best?.expirationDate ?? .distantFuture) {
-                best = transaction
-            }
+            guard case .verified(let transaction) = result, let end = scope.validUntil(for: transaction),
+                  end > .now, end > (activeUntil ?? .distantPast) else { continue }
+            best = transaction
+            activeUntil = end
         }
         guard entitlementRead == read else { return }
 
-        let activeUntil = best.map { $0.expirationDate ?? .distantFuture }
         let changed = verifiedUntil != activeUntil
         activeProductID = best?.productID
         willAutoRenew = nil
-        expirationDate = best?.expirationDate ?? (best == nil ? lastEnd : nil)
-        defaults?.set(lastEnd, forKey: "lastSubscriptionEnd")
+        expirationDate = activeUntil == .distantFuture ? nil : activeUntil
         verifiedUntil = activeUntil
         if changed { WidgetCenter.shared.reloadAllTimelines() }
         expiryTask?.cancel()
-        if let end = best?.expirationDate {
+        if let end = expirationDate {
             expiryTask = Task { [weak self] in
                 do {
                     try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
@@ -205,17 +231,20 @@ final class StoreManager {
     }
 
     private func syncCloudPurchase(_ proof: VerificationResult<Transaction>? = nil) async {
-        guard let account = cloudAccount?() else { return }
+        guard let account else { return }
+        let generation = accountGeneration
         do {
             try await reconcilePurchases(userID: account.userID, proof: proof)
         } catch {
-            if cloudAccount?()?.signedInAt == account.signedInAt { reportCloudError?(error) }
+            if accountGeneration == generation { reportCloudError?(error) }
         }
     }
 
     /// Submit verified proofs even when expired or revoked so Apple history can close stale coverage.
     func reconcilePurchases(userID: String, proof: VerificationResult<Transaction>? = nil) async throws {
-        guard BackendConfig.isConfigured, let accountID = UUID(uuidString: userID) else { return }
+        guard BackendConfig.isConfigured, let accountID = access.accountID,
+              accountID == UUID(uuidString: userID) else { return }
+        let generation = accountGeneration
         var results: [VerificationResult<Transaction>] = []
         if let proof {
             results = [proof]
@@ -229,7 +258,7 @@ final class StoreManager {
         var lineages = Set<UInt64>()
         for result in results {
             try Task.checkCancellation()
-            if let cloudAccount, cloudAccount()?.cloudID != accountID { return }
+            guard accountGeneration == generation else { return }
             guard case .verified(let transaction) = result,
                   transaction.ownershipType == .purchased,
                   ProProduct(rawValue: transaction.productID) != nil,
@@ -246,6 +275,19 @@ final class StoreManager {
                 if firstError == nil { firstError = error }
             }
         }
+        try Task.checkCancellation()
+        guard accountGeneration == generation else { return }
+        let read = UUID()
+        coverageRead = read
+        let coverage: [LocalPurchaseAccess.Coverage] = try await SupabaseClient.$expectedUserID.withValue(accountID) {
+            try await SupabaseClient.shared.rpc("current_purchase_coverage", [:])
+        }
+        try Task.checkCancellation()
+        guard accountGeneration == generation, coverageRead == read else { return }
+        access.coverage = coverage
+        access.publish()
+        WidgetCenter.shared.reloadAllTimelines()
+        await refreshEntitlements()
         if let firstError { throw firstError }
     }
 

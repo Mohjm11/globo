@@ -44,6 +44,7 @@ struct PaywallView: View {
     @State private var message: String?
     @State private var legal: PolicyKind?
     @State private var manageSubscriptions = false
+    @State private var showSignIn = false
 
     private let time = TimeOfDay()
     private var showFriendPass: Bool { app.socialFeaturesEnabled }
@@ -53,13 +54,20 @@ struct PaywallView: View {
             LightingBackdrop(time: time)
             ScrollView {
                 VStack(spacing: 18) {
-                    RestorePurchasesButton(message: $message)
-                        .buttonStyle(PillButtonStyle(fill: Theme.Palette.cream))
+                    if app.purchaseAccount != nil || app.allowsDeviceOnlyPro {
+                        RestorePurchasesButton(message: $message)
+                            .buttonStyle(PillButtonStyle(fill: Theme.Palette.cream))
+                    }
                     hero
                     if store.isPro { proActiveCard } else {
                         perks
                         plans
-                        cta
+                        if app.purchaseAccount != nil || app.allowsDeviceOnlyPro {
+                            cta
+                        } else {
+                            Button("Sign in for Blobo Pro") { showSignIn = true }
+                                .buttonStyle(PillButtonStyle(fill: Theme.Palette.honey))
+                        }
                     }
                     if !store.isPro { fineprint }
                     legalLinks
@@ -76,6 +84,7 @@ struct PaywallView: View {
         }
         .foregroundStyle(Theme.Palette.espresso)
         .sheet(item: $legal) { PolicyView(kind: $0) }
+        .sheet(isPresented: $showSignIn) { SignInSheet(forPurchase: true) }
         .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
         .onChange(of: manageSubscriptions) { _, showing in
             if !showing { Task { await store.refreshEntitlements() } }
@@ -257,7 +266,7 @@ struct PaywallView: View {
                 guard let p = store.product(selected) else { return }
                 Task {
                     busy = true
-                    let outcome = await store.purchase(p, accountToken: app.account.flatMap { UUID(uuidString: $0.userID) })
+                    let outcome = await store.purchase(p)
                     busy = false
                     switch outcome {
                     case .success: Haptics.success(); dismiss()

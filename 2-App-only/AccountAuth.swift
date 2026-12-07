@@ -112,6 +112,7 @@ extension AppState {
 struct SignInSheet: View {
     var deletionTarget: AuthAccount?
     var reauthorizeApple = false
+    var forPurchase = false
     var onSignedIn: () -> Void = {}
 
     @Environment(AppState.self) private var app
@@ -123,9 +124,10 @@ struct SignInSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(deletionTarget == nil ? "Sign in to co-parent" : "Verify your account")
+            Text(forPurchase ? "Sign in for Blobo Pro" : deletionTarget == nil ? "Sign in to co-parent" : "Verify your account")
                 .font(Theme.Typography.title)
             Text(reauthorizeApple ? "Authorize Blobo again with the Apple ID linked to this account."
+                 : forPurchase ? "Sign in to purchase or restore Pro for your Blobo account."
                  : deletionTarget == nil ? "Sign in to raise a blob with a friend. Joining an invite is free."
                  : "Sign in with the same account to continue deletion.")
                 .font(Theme.Typography.vocab)

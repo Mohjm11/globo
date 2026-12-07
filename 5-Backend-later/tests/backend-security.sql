@@ -46,6 +46,7 @@ begin
 
   set local role authenticated;
   perform set_config('request.jwt.claim.sub', other_guest::text, true);
+  assert not exists (select 1 from public.current_purchase_coverage());
   begin
     perform public.create_invite('Mochi', 'none', 1, 'french');
     raise exception 'create_invite accepted a host without verified Pro';
@@ -53,6 +54,8 @@ begin
     if sqlerrm <> 'host_not_pro' then raise; end if;
   end;
   perform set_config('request.jwt.claim.sub', host::text, true);
+  assert (select count(*) from public.current_purchase_coverage()
+    where environment = 'Sandbox' and original_transaction_id = '90001' and valid_until is null) = 1;
   link := public.create_invite('Mochi', 'none', 1, 'french');
 
   perform set_config('request.jwt.claim.sub', other_guest::text, true);
@@ -101,9 +104,13 @@ begin
   assert public.record_apple_purchase('Sandbox', null, '90001', null, null, refund) = 'recorded';
   assert public.record_apple_purchase('Sandbox', null, '90001', null, null, tx) = 'recorded';
   assert (select not lifetime from public.host_entitlements where user_id = host);
-  assert (select count(*) from public.redeem_attempts where user_id = other_guest) = 5;
+  assert (select count(*) from public.abuse_windows where kind = 'redeem'
+    and bucket = any(public.abuse_buckets(other_guest))) = 5;
 
   set local role authenticated;
+  perform set_config('request.jwt.claim.sub', host::text, true);
+  assert not exists (select 1 from public.current_purchase_coverage());
+  perform set_config('request.jwt.claim.sub', guest::text, true);
   assert public.current_guest_link()->>'status' = 'frozen';
   assert not exists (select 1 from public.shared_blobs where link_id = link.id);
   reset role;

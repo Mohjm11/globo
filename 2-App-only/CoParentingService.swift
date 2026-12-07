@@ -35,6 +35,8 @@ enum CoParentingError: Error, LocalizedError, Equatable {
             ("rate_limited", .rateLimited), ("invalid_code", .invalidCode), ("expired", .expired),
             ("already_claimed", .alreadyClaimed), ("is_host", .isHost), ("already_in_link", .alreadyInLink),
             ("host_pro_lapsed", .hostProLapsed), ("host_not_pro", .hostNotPro), ("slot_in_use", .slotInUse),
+            ("invalid_activity", .other("Some shared gameplay totals could not be verified.")),
+            ("purchase_already_linked", .other("This Apple purchase is linked to a different Blobo account.")),
             ("nudge_cooldown", .nudgeCooldown), ("cooldown", .cooldown), ("not_active", .notActive),
             ("nudge_recorded_push_pending", .other("Your nudge was recorded. Tap the same nudge again to retry the notification.")),
             ("not_found", .notFound), ("not_signed_in", .notSignedIn),
@@ -228,10 +230,11 @@ struct SupabaseCoParentingService: CoParentingService {
     func leave(linkID: UUID) async throws { try await api.rpcVoid("leave_link", ["p_link": id(linkID)]) }
 
     func merge(linkID: UUID, record: SharedBlobRecord, userID: String) async throws -> SharedBlobRecord {
-        var payload: [String: Any] = [
-            "coins": record.coinsByUser[userID] ?? 0,
-            "answers": record.answeredByUser[userID] ?? 0,
-        ]
+        var payload: [String: Any] = [:]
+        if let answers = record.answeredByUser[userID] {
+            payload["answers"] = answers
+            payload["coins"] = record.coinsByUser[userID] ?? 0
+        }
         if record.appearanceUpdatedAt > .distantPast.addingTimeInterval(1) {
             payload["outfit"] = record.outfit.rawValue
         }

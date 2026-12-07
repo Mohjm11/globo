@@ -171,6 +171,10 @@ final class AppState {
     /// Gate for Co-Parenting, CloudKit, sharing, nudges.
     var socialFeaturesEnabled: Bool { tier == .full }
 
+    var purchaseAccount: AuthAccount? { canUseSocialFeatures ? account : nil }
+
+    var allowsDeviceOnlyPro: Bool { tier == .restricted || !BackendConfig.isConfigured }
+
     var canUseSocialFeatures: Bool { onboardingComplete && socialFeaturesEnabled && hasCurrentConsent }
 
     var hasCurrentConsent: Bool {

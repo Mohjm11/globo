@@ -161,6 +161,25 @@ create table if not exists public.redeem_attempts (
 
 create index if not exists redeem_attempts_user_at on public.redeem_attempts(user_id, at);
 
+-- Abuse windows have a fixed expiry and no reference back to the deleted account.
+create table if not exists public.abuse_bucket_secret (
+  singleton boolean primary key default true check (singleton),
+  secret bytea not null
+);
+insert into public.abuse_bucket_secret (secret) values (extensions.gen_random_bytes(32))
+  on conflict do nothing;
+
+create table if not exists public.abuse_windows (
+  kind text not null check (kind in ('redeem', 'nudge', 'host_invite')),
+  bucket bytea not null,
+  expires_at timestamptz not null,
+  primary key (kind, bucket, expires_at)
+);
+create index if not exists abuse_windows_expiry on public.abuse_windows(expires_at);
+alter table public.abuse_bucket_secret enable row level security;
+alter table public.abuse_windows enable row level security;
+revoke all on public.abuse_bucket_secret, public.abuse_windows from public, anon, authenticated, service_role;
+
 create table if not exists public.device_tokens (
   user_id uuid not null references auth.users(id) on delete cascade,
   token text not null,
@@ -415,12 +434,79 @@ begin
   return exists (select 1 from public.account_deletion_receipts where id = p_receipt and target_id = p_target);
 end $$;
 
+-- Auth identities are provider-verified. User metadata and client installation IDs
+-- cannot select a fresh bucket. The account fallback supports users without OAuth.
+create or replace function public.abuse_buckets(p_user uuid) returns bytea[]
+language sql stable security definer set search_path = '' as $$
+  with identities as (
+    select i.provider, i.provider_id from auth.identities i
+     where i.user_id = p_user and i.provider in ('apple', 'google') and i.provider_id <> ''
+  ), subjects as (
+    select provider, provider_id from identities
+    union all select 'account', p_user::text where not exists (select 1 from identities)
+  )
+  select array_agg(bucket order by bucket) from (
+    select distinct extensions.hmac(
+      convert_to(jsonb_build_array(s.provider, s.provider_id)::text, 'UTF8'), k.secret, 'sha256') as bucket
+    from subjects s cross join public.abuse_bucket_secret k
+  ) hashed;
+$$;
+
+create or replace function public.lock_abuse_buckets(p_user uuid, p_kind text) returns bytea[]
+language plpgsql security definer set search_path = '' as $$
+declare buckets bytea[]; bucket bytea;
+begin
+  -- Hold the account through the write so deletion cannot race its cascade.
+  perform 1 from auth.users where id = p_user for key share;
+  if not found then raise exception 'not_signed_in'; end if;
+  buckets := public.abuse_buckets(p_user);
+  foreach bucket in array buckets loop
+    perform pg_advisory_xact_lock(hashtextextended(p_kind || ':' || encode(bucket, 'hex'), 0));
+  end loop;
+  return buckets;
+end $$;
+
+create or replace function public.prune_abuse_windows() returns void
+language sql security definer set search_path = '' as $$
+  delete from public.abuse_windows where expires_at <= statement_timestamp();
+  delete from public.redeem_attempts where at <= statement_timestamp() - interval '10 minutes';
+$$;
+
+-- Upgrade recent attempts and sends while their account identities are still available.
+lock table public.redeem_attempts, public.nudges in share row exclusive mode;
+insert into public.abuse_windows (kind, bucket, expires_at)
+select 'redeem', bucket, a.at + interval '10 minutes'
+  from public.redeem_attempts a cross join lateral unnest(public.abuse_buckets(a.user_id)) as b(bucket)
+ where a.at > statement_timestamp() - interval '10 minutes'
+union all
+select 'nudge', bucket, n.created_at + interval '4 hours'
+  from public.nudges n cross join lateral unnest(public.abuse_buckets(n.sender_id)) as b(bucket)
+ where n.created_at > statement_timestamp() - interval '4 hours'
+on conflict do nothing;
+
 -- Auth deletion and public-data cleanup commit together through FK cascades.
 create or replace function public.end_guest_links_on_delete() returns trigger
 language plpgsql security definer set search_path = public as $$
+declare buckets bytea[] := public.abuse_buckets(old.id); ended_at timestamptz := clock_timestamp();
 begin
   perform 1 from public.apple_tokens where user_id = old.id and revoked_at is null for update;
   if found then raise exception 'apple_revocation_pending'; end if;
+
+  -- Preserve the remaining window. Deleting an active approved host link starts the
+  -- same seven-day cooldown as ending it normally.
+  insert into public.abuse_windows (kind, bucket, expires_at)
+  select 'host_invite', bucket, latest.closed_at + interval '168 hours'
+    from unnest(buckets) as b(bucket)
+    cross join (
+      select max(greatest(l.revoked_at, l.guest_left_at,
+        case when coalesce(l.expired_at, l.revoked_at, l.guest_left_at, l.host_deleted_at) is null
+          then ended_at end)) as closed_at
+      from public.co_parent_links l
+      where l.host_id = old.id and l.guest_approved_at is not null
+    ) latest
+   where latest.closed_at > ended_at - interval '168 hours'
+  on conflict do nothing;
+
   update public.co_parent_links set guest_left_at = coalesce(guest_left_at, now()), guest_id = null
     where guest_id = old.id;
   update public.account_deletion_receipts set completed_at = now()
@@ -503,6 +589,19 @@ language sql security definer set search_path = public as $$
      and coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is null;
 $$;
 
+create or replace function public.current_purchase_coverage()
+returns table (environment text, original_transaction_id text, valid_until timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select l.environment, l.original_transaction_id,
+    case when bool_or(t.lifetime) then null else max(t.expires_at) end
+  from public.apple_purchase_lineages l
+  join public.apple_transactions t using (environment, original_transaction_id)
+  where l.user_id = auth.uid() and l.claimed
+    and t.revoked_at is null and not t.upgraded
+    and (t.lifetime or t.expires_at > statement_timestamp())
+  group by l.environment, l.original_transaction_id;
+$$;
+
 -- Accepts only normalized, verified Apple data from the Edge Functions. Receipt, lineage,
 -- transaction updates, and entitlement recomputation commit together or all roll back.
 create or replace function public.record_apple_purchase(
@@ -578,9 +677,10 @@ create or replace function public.create_invite(
 returns public.co_parent_links
 language plpgsql security definer set search_path = public, extensions as $$
 declare uid uuid := auth.uid(); l public.co_parent_links; code text; last_end timestamptz;
-        entitlement public.host_entitlements; violated_constraint text;
+        entitlement public.host_entitlements; violated_constraint text; buckets bytea[];
 begin
   if uid is null then raise exception 'not_signed_in'; end if;
+  buckets := public.lock_abuse_buckets(uid, 'host_invite');
   perform pg_advisory_xact_lock(hashtextextended('host-entitlement:' || uid::text, 0));
   select * into entitlement from public.host_entitlements where user_id = uid;
   if not found or not (entitlement.lifetime or coalesce(entitlement.valid_until > clock_timestamp(), false)) then
@@ -599,7 +699,10 @@ begin
 
   select max(greatest(coalesce(revoked_at, '-infinity'), coalesce(guest_left_at, '-infinity')))
     into last_end from public.co_parent_links where host_id = uid and guest_approved_at is not null;
-  if last_end is not null and last_end > now() - interval '168 hours' then raise exception 'cooldown'; end if;
+  if last_end > now() - interval '168 hours' or exists (
+    select 1 from public.abuse_windows where kind = 'host_invite'
+      and bucket = any(buckets) and expires_at > clock_timestamp()
+  ) then raise exception 'cooldown'; end if;
 
   loop
     code := lpad((((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32))::bigint) % 1000000)::text, 6, '0');
@@ -624,16 +727,20 @@ end $$;
 create or replace function public.redeem_invite(p_code text)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid(); l public.co_parent_links; attempted_at timestamptz; violated_constraint text;
+declare uid uuid := auth.uid(); l public.co_parent_links; attempted_at timestamptz;
+  violated_constraint text; buckets bytea[];
 begin
   if uid is null then raise exception 'not_signed_in'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('redeem-invite:' || uid::text, 0));
+  buckets := public.lock_abuse_buckets(uid, 'redeem');
   perform public.end_expired_links(uid);
   attempted_at := clock_timestamp();
-  if (select count(*) from public.redeem_attempts where user_id = uid and at > attempted_at - interval '10 minutes') >= 5 then
+  if exists (select 1 from public.abuse_windows where kind = 'redeem'
+    and bucket = any(buckets) and expires_at > attempted_at group by bucket having count(*) >= 5) then
     return jsonb_build_object('error', 'rate_limited');
   end if;
-  insert into public.redeem_attempts (user_id, at) values (uid, attempted_at);
+  insert into public.abuse_windows (kind, bucket, expires_at)
+    select 'redeem', bucket, attempted_at + interval '10 minutes' from unnest(buckets) as b(bucket)
+    on conflict do nothing;
 
   -- Expected failures return normally so the attempt survives the RPC transaction.
   select * into l from public.co_parent_links where invite_code = p_code for update;
@@ -712,6 +819,7 @@ returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); l public.co_parent_links; b public.shared_blobs;
   old_coins bigint; old_answers bigint; next_coins bigint; next_answers bigint;
+  coin_delta bigint; answer_delta bigint; member_answers bigint; answer_limit bigint;
   event_time timestamptz; event_day date;
 begin
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
@@ -724,14 +832,40 @@ begin
     where link_id = p_link and user_id = uid and device_id = p_device;
   old_coins := coalesce(old_coins, 0);
   old_answers := coalesce(old_answers, 0);
-  next_coins := greatest(old_coins, (p_payload->>'coins')::bigint);
-  next_answers := greatest(old_answers, (p_payload->>'answers')::bigint);
-  insert into public.link_device_activity values (p_link, uid, p_device, next_coins, next_answers)
-    on conflict (link_id, user_id, device_id) do update set coins = excluded.coins, answers = excluded.answers;
-  b.coins_by_user := b.coins_by_user || jsonb_build_object(uid::text,
-    coalesce((b.coins_by_user->>uid::text)::bigint, 0) + next_coins - old_coins);
-  b.answered_by_user := b.answered_by_user || jsonb_build_object(uid::text,
-    coalesce((b.answered_by_user->>uid::text)::bigint, 0) + next_answers - old_answers);
+  next_coins := old_coins;
+  next_answers := old_answers;
+  if p_device is null or jsonb_typeof(p_payload) is distinct from 'object' then
+    raise exception 'invalid_activity';
+  end if;
+  if p_payload ?| array['coins', 'answers'] then
+    if jsonb_typeof(p_payload->'coins') is distinct from 'number'
+      or jsonb_typeof(p_payload->'answers') is distinct from 'number'
+      or (p_payload->>'coins') !~ '^[0-9]{1,10}$' or (p_payload->>'answers') !~ '^[0-9]{1,10}$' then
+      raise exception 'invalid_activity';
+    end if;
+    next_coins := greatest(old_coins, (p_payload->>'coins')::bigint);
+    next_answers := greatest(old_answers, (p_payload->>'answers')::bigint);
+    coin_delta := next_coins - old_coins;
+    answer_delta := next_answers - old_answers;
+    member_answers := coalesce((b.answered_by_user->>uid::text)::bigint, 0);
+
+    -- Pro can answer up to 96 quarter-hour slots per day. Allow two devices'
+    -- worth of slots per member and a first-day burst for offline catch-up.
+    -- The server clock and the aggregate bound apply across all installation IDs.
+    answer_limit := 192 * (1 + floor(extract(epoch from (event_time - l.guest_approved_at)) / 86400))::bigint;
+    if coin_delta > 10 * answer_delta or coin_delta % 5 <> 0
+      or (answer_delta > 0 and answer_delta > answer_limit - member_answers) then
+      raise exception 'invalid_activity';
+    end if;
+    if answer_delta > 0 then
+      insert into public.link_device_activity (link_id, user_id, device_id, coins, answers)
+        values (p_link, uid, p_device, next_coins, next_answers)
+        on conflict (link_id, user_id, device_id) do update set coins = excluded.coins, answers = excluded.answers;
+      b.coins_by_user := b.coins_by_user || jsonb_build_object(uid::text,
+        coalesce((b.coins_by_user->>uid::text)::bigint, 0) + coin_delta);
+      b.answered_by_user := b.answered_by_user || jsonb_build_object(uid::text, member_answers + answer_delta);
+    end if;
+  end if;
   if next_answers > old_answers then
     b.last_answered_at := event_time;
     if b.last_active_day is distinct from event_day then
@@ -764,13 +898,13 @@ end $$;
 drop function if exists public.send_nudge(uuid, text);
 create function public.send_nudge(p_link uuid, p_kind text) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid(); l public.co_parent_links; event public.nudges; recipient uuid;
+declare uid uuid := auth.uid(); l public.co_parent_links; event public.nudges; recipient uuid; buckets bytea[];
 begin
   if uid is null then raise exception 'not_signed_in'; end if;
   if p_kind is null or p_kind not in ('missesYou', 'cheer', 'wakeUp', 'proud') then
     raise exception 'bad_kind';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('nudge-sender:' || uid::text, 0));
+  buckets := public.lock_abuse_buckets(uid, 'nudge');
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
   if not found then raise exception 'not_found'; end if;
   if public.link_status(l) <> 'active' then raise exception 'not_active'; end if;
@@ -782,8 +916,14 @@ begin
        where nudge_id = event.id and finished_at is null) then return event.id; end if;
     raise exception 'nudge_cooldown';
   end if;
+  if exists (select 1 from public.abuse_windows where kind = 'nudge'
+    and bucket = any(buckets) and expires_at > clock_timestamp()) then
+    raise exception 'nudge_cooldown';
+  end if;
   insert into public.nudges (link_id, sender_id, recipient_id, kind, created_at)
     values (p_link, uid, recipient, p_kind, clock_timestamp()) returning * into event;
+  insert into public.abuse_windows (kind, bucket, expires_at)
+    select 'nudge', bucket, event.created_at + interval '4 hours' from unnest(buckets) as b(bucket);
   insert into public.nudge_deliveries (nudge_id, environment, token, installation_id)
     select event.id, environment, token, installation_id from public.device_tokens where user_id = recipient;
   update public.shared_blobs set last_nudge_at = event.created_at, last_nudge_by = uid, last_nudge_kind = p_kind
@@ -882,8 +1022,12 @@ grant execute on function
   public.remove_guest(uuid), public.leave_link(uuid),
   public.can_read_shared_blob(uuid), public.current_guest_link(), public.current_host_link(),
   public.merge_link_activity(uuid, uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text, text, uuid),
-  public.unregister_device_token(uuid)
+  public.unregister_device_token(uuid), public.current_purchase_coverage()
   to authenticated;
+
+revoke execute on function public.abuse_buckets(uuid), public.lock_abuse_buckets(uuid, text),
+  public.prune_abuse_windows() from authenticated;
+grant execute on function public.prune_abuse_windows() to service_role;
 
 revoke execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.sync_link_membership(),
   public.end_guest_links_on_delete(), public.refresh_host_entitlement(uuid),
