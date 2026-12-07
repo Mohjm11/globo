@@ -41,7 +41,7 @@ enum CoParentingError: Error, LocalizedError, Equatable {
             ("nudge_recorded_push_pending", .other("Your nudge was recorded. Tap the same nudge again to retry the notification.")),
             ("not_found", .notFound), ("not_signed_in", .notSignedIn),
         ]
-        return table.first { m == $0.0 }?.1 ?? .other(m)
+        return table.first { m == $0.0 || m == "ERROR: \($0.0)" }?.1 ?? .other(m)
     }
 
     var errorDescription: String? {

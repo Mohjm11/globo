@@ -508,5 +508,7 @@ final class LaunchHardeningTests: XCTestCase {
                        "The cloud request couldn't be completed. Try again.")
         let knownError = Data(#"{"error":"nudge_cooldown"}"#.utf8)
         XCTAssertEqual(SupabaseClient.errorMessage(knownError, status: 429), "nudge_cooldown")
+        let prefixedError = Data(#"{"message":"ERROR: slot_in_use"}"#.utf8)
+        XCTAssertEqual(SupabaseClient.errorMessage(prefixedError, status: 400), "slot_in_use")
     }
 }

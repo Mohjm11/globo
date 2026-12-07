@@ -410,7 +410,10 @@ actor SupabaseClient {
         ]
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             for key in ["message", "error"] {
-                if let code = obj[key] as? String, publicCodes.contains(code) { return code }
+                guard let value = obj[key] as? String else { continue }
+                let prefix = "ERROR: "
+                let code = value.hasPrefix(prefix) ? String(value.dropFirst(prefix.count)) : value
+                if publicCodes.contains(code) { return code }
             }
         }
         return status == 429 ? "Too many requests. Try again in a moment."
