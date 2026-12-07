@@ -29,7 +29,7 @@ enum CoParentingError: Error, LocalizedError, Equatable {
         }
     }
 
-    private static func from(message m: String) -> CoParentingError {
+    static func from(message m: String) -> CoParentingError {
         let table: [(String, CoParentingError)] = [
             ("rate_limited", .rateLimited), ("invalid_code", .invalidCode), ("expired", .expired),
             ("already_claimed", .alreadyClaimed), ("is_host", .isHost), ("already_in_link", .alreadyInLink),
@@ -119,6 +119,34 @@ struct LinkRow: Decodable {
     }
 }
 
+private struct GuestLinkRow: Decodable {
+    let id: UUID
+    let status: String
+    let validUntil: Date?
+    let lifetime: Bool?
+    let frozenSince: Date?
+    let blobId: UUID?
+    let sharedBlobs: BlobRow?
+
+    func domain() -> (CoParentLink, SharedBlobRecord?) {
+        // Only the fields needed for status and guest actions are available to guests.
+        let since = frozenSince ?? .now
+        var link = CoParentLink(blobID: blobId ?? id, hostUserID: "",
+                                createdAt: since, hostProRefreshedAt: since)
+        link.id = id
+        link.guestUserID = "" // Membership was established by the authenticated RPC.
+        link.guestApprovedAt = status == "awaiting_approval" ? nil : since
+        link.hostProValidUntil = validUntil
+        link.hostProLifetime = lifetime ?? false
+        link.proRevokedAt = frozenSince
+        return (link, blobId.flatMap { sharedBlobs?.domain(blobID: $0) })
+    }
+}
+
+private struct RedeemResult: Decodable {
+    let error: String?
+}
+
 extension BlobRow {
     func domain(blobID: UUID) -> SharedBlobRecord {
         var r = SharedBlobRecord(blobID: blobID, name: name,
@@ -142,13 +170,12 @@ extension BlobRow {
 
 protocol CoParentingService {
     func currentLink() async throws -> (CoParentLink, SharedBlobRecord?)?
-    func createInvite(host: HostContext, blob: SharedBlobRecord) async throws -> CoParentLink
-    func redeem(code: String) async throws -> CoParentLink
+    func createInvite(blob: SharedBlobRecord) async throws -> CoParentLink
+    func redeem(code: String) async throws
     func approveGuest(linkID: UUID) async throws
     func declineGuest(linkID: UUID) async throws
     func removeGuest(linkID: UUID) async throws
     func leave(linkID: UUID) async throws
-    func publishEntitlement(isPro: Bool, validUntil: Date?, lifetime: Bool, revoked: Bool) async throws
     func merge(linkID: UUID, record: SharedBlobRecord, userID: String) async throws -> SharedBlobRecord
     func sendNudge(linkID: UUID, kind: NudgeKind) async throws
 }
@@ -156,10 +183,6 @@ protocol CoParentingService {
 struct SupabaseCoParentingService: CoParentingService {
     private var api: SupabaseClient { SupabaseClient.shared }
     private func id(_ u: UUID) -> String { u.uuidString.lowercased() }
-    private func iso(_ d: Date?) -> Any {
-        if let d { return SupabaseDates.string(d) }
-        return NSNull()
-    }
 
     func currentLink() async throws -> (CoParentLink, SharedBlobRecord?)? {
         let rows: [LinkRow] = try await api.get(
@@ -171,13 +194,15 @@ struct SupabaseCoParentingService: CoParentingService {
             default: return (link, blob)
             }
         }
-        return nil
+        let guest: GuestLinkRow? = try await api.rpc("current_guest_link")
+        guard let guest else { return nil }
+        let (link, blob) = guest.domain()
+        if case .ended = CoParenting.status(of: link) { return nil }
+        return (link, blob)
     }
 
-    func createInvite(host: HostContext, blob: SharedBlobRecord) async throws -> CoParentLink {
+    func createInvite(blob: SharedBlobRecord) async throws -> CoParentLink {
         let row: LinkRow = try await api.rpc("create_invite", [
-            "p_valid_until": iso(host.proExpiresAt),
-            "p_lifetime": host.lifetime,
             "p_name": blob.name,
             "p_outfit": blob.outfit.rawValue,
             "p_skin_hex": Int(blob.skinHex),
@@ -186,27 +211,15 @@ struct SupabaseCoParentingService: CoParentingService {
         return row.domain().0
     }
 
-    func redeem(code: String) async throws -> CoParentLink {
-        let row: LinkRow = try await api.rpc("redeem_invite", ["p_code": code])
-        return row.domain().0
+    func redeem(code: String) async throws {
+        let result: RedeemResult = try await api.rpc("redeem_invite", ["p_code": code])
+        if let error = result.error { throw CoParentingError.from(message: error) }
     }
 
     func approveGuest(linkID: UUID) async throws { try await api.rpcVoid("approve_guest", ["p_link": id(linkID)]) }
     func declineGuest(linkID: UUID) async throws { try await api.rpcVoid("decline_guest", ["p_link": id(linkID)]) }
     func removeGuest(linkID: UUID) async throws { try await api.rpcVoid("remove_guest", ["p_link": id(linkID)]) }
     func leave(linkID: UUID) async throws { try await api.rpcVoid("leave_link", ["p_link": id(linkID)]) }
-
-    func publishEntitlement(isPro: Bool, validUntil: Date?, lifetime: Bool, revoked: Bool) async throws {
-        if revoked {
-            try await api.rpcVoid("mark_host_pro_revoked")
-        } else {
-            try await api.rpcVoid("refresh_host_entitlement", [
-                "p_valid_until": iso(validUntil),
-                "p_lifetime": lifetime,
-                "p_is_pro": isPro,
-            ])
-        }
-    }
 
     func merge(linkID: UUID, record: SharedBlobRecord, userID: String) async throws -> SharedBlobRecord {
         var payload: [String: Any] = [
@@ -296,7 +309,7 @@ final class CoParentingStore {
 
     /// Mirrors the cloud state into the App Group so the widget can show/play the shared blob.
     private func applyTogether() {
-        guard let link, let blob else {
+        guard let link else {
             SharedStore.mutate { s in
                 guard var t = s.together, t.mode != .detachedSolo else { return }
                 t.linkID = nil
@@ -326,23 +339,26 @@ final class CoParentingStore {
         }
 
         SharedStore.mutate { s in
-            var t = s.together ?? TogetherState()
+            guard blob != nil || s.together?.linkID == link.id else { return }
+            var t = s.together?.linkID == link.id ? (s.together ?? TogetherState()) : TogetherState()
             t.linkID = link.id
-            t.language = blob.language
-            t.name = blob.name
-            t.outfit = blob.outfit
-            t.skinHex = blob.skinHex
-            t.streak = max(blob.streak, t.streak)
-            t.lastActiveDay = blob.lastActiveDay ?? t.lastActiveDay
-            t.lastAnsweredAt = [t.lastAnsweredAt, blob.lastAnsweredAt].compactMap { $0 }.max()
+            if let blob {
+                t.language = blob.language
+                t.name = blob.name
+                t.outfit = blob.outfit
+                t.skinHex = blob.skinHex
+                t.streak = max(blob.streak, t.streak)
+                t.lastActiveDay = blob.lastActiveDay ?? t.lastActiveDay
+                t.lastAnsweredAt = [t.lastAnsweredAt, blob.lastAnsweredAt].compactMap { $0 }.max()
+                if let kind = blob.lastNudgeKind, let at = blob.lastNudgeAt, blob.lastNudgeBy != myID,
+                   at > (t.partnerNudgeAt ?? .distantPast) {
+                    t.partnerNudgeKind = kind.rawValue
+                    t.partnerNudgeAt = at
+                    DispatchQueue.main.async { self.incomingNudge = kind }
+                }
+            }
             t.mode = mode
             t.note = note
-            if let kind = blob.lastNudgeKind, let at = blob.lastNudgeAt, blob.lastNudgeBy != myID,
-               at > (t.partnerNudgeAt ?? .distantPast) {
-                t.partnerNudgeKind = kind.rawValue
-                t.partnerNudgeAt = at
-                DispatchQueue.main.async { self.incomingNudge = kind }
-            }
             s.together = t
         }
         WidgetCenter.shared.reloadAllTimelines()
@@ -356,7 +372,7 @@ final class CoParentingStore {
         do { try await work() } catch { errorMessage = CoParentingError(error).errorDescription }
     }
 
-    func createInvite(account: AuthAccount?, host: HostContext) async {
+    func createInvite(account: AuthAccount?, store: StoreManager) async {
         guard let account else { errorMessage = CoParentingError.notSignedIn.errorDescription; return }
         let s = SharedStore.load()
         guard let language = s.language else { return }
@@ -364,14 +380,19 @@ final class CoParentingStore {
                                     appearanceUpdatedAt: .now)
         base.language = language
         await run {
-            _ = try await service.createInvite(host: host, blob: base)
+            do {
+                _ = try await service.createInvite(blob: base)
+            } catch where CoParentingError(error) == .hostNotPro {
+                try await store.reconcilePurchases(userID: account.userID)
+                _ = try await service.createInvite(blob: base)
+            }
             await refresh(account: account)
         }
     }
 
     func join(code: String, account: AuthAccount?) async {
         await run {
-            _ = try await service.redeem(code: code)
+            try await service.redeem(code: code)
             await refresh(account: account)
         }
     }
@@ -427,15 +448,5 @@ final class CoParentingStore {
     func discardTogether() {
         SharedStore.mutate { $0.together = nil }
         WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    /// Host device publishes its Pro status (and revocations) so the guest's access follows it.
-    func publishEntitlement(store: StoreManager) async {
-        guard isAvailable, role == .host else { return }
-        do {
-            try await service.publishEntitlement(isPro: store.isPro, validUntil: store.expirationDate,
-                                                 lifetime: store.activeProductID == ProProduct.lifetime.rawValue,
-                                                 revoked: store.revokedAt != nil && !store.isPro)
-        } catch { errorMessage = CoParentingError(error).errorDescription }
     }
 }

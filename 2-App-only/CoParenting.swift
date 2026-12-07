@@ -196,9 +196,10 @@ enum CoParenting {
 
         if let revoked = link.proRevokedAt { return frozenOrEnded(since: revoked, now: now) }
         if link.hostProLifetime { return .active }
-
-        let validUntil = link.hostProValidUntil ?? .distantPast
-        if now <= validUntil { return .active }
+        guard let validUntil = link.hostProValidUntil else {
+            return frozenOrEnded(since: link.hostProRefreshedAt, now: now)
+        }
+        if now < validUntil { return .active }
         let graceEnd = validUntil.addingTimeInterval(TimeInterval(CoParentPolicy.graceDays) * CoParentPolicy.day)
         if now <= graceEnd { return .graceReadOnly(until: graceEnd) }
         return frozenOrEnded(since: graceEnd, now: now)
