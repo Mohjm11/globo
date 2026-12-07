@@ -82,6 +82,15 @@ jobs:
             xcrun simctl io "$UDID" screenshot "shots/tab-$i.png"
           done
 
+      - name: Annotate build and test failures
+        if: always() && (steps.build.outcome == 'failure' || steps.tests.outcome == 'failure')
+        run: |
+          for LOG in build.log test.log; do
+            if [ -f "$LOG" ]; then
+              sed -nE 's|^(/.*):([0-9]+):([0-9]+): error: (.*)$|::error file=\1,line=\2,col=\3::\4|p' "$LOG" | sort -u
+            fi
+          done
+
       - name: Write the summary (copy errors from here)
         if: always()
         run: |
