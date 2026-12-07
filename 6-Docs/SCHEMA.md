@@ -9,7 +9,7 @@ Local-first. Solo play never touches a server. Only Co-Parenting uses the cloud 
 |---|---|---|---|
 | App-private | `UserDefaults` (App Group) key `appState.v1` | Onboarding, age tier, consent log, profile, account | Built (`AppState.swift`) |
 | Widget-shared | `UserDefaults` (App Group) key `sharedState.v1` | Cards, coins, streak, feedback, schedule | Built (`SharedStore.swift`) |
-| Pro cache | `UserDefaults` (App Group) key `isPro` | Widget reads Pro status | Built (`StoreManager.swift`) |
+| Pro entitlement | Verified StoreKit transactions in each process | App purchase gates and widget timelines/answers | Built (`StoreManager.swift`, `AnswerIntent.swift`) |
 | Bundle | `Resources/vocab_*.json` | Vocabulary | Built |
 | Supabase (Postgres + RLS) | Cloud | Co-Parenting link, shared blob, nudges | Built (`5-Backend-later/`, `CoParentingService.swift`), needs your project |
 

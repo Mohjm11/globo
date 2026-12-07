@@ -11,6 +11,7 @@ declare
   host constant uuid := '9f000000-0000-0000-0000-000000000001';
   guest constant uuid := '9f000000-0000-0000-0000-000000000002';
   other_guest constant uuid := '9f000000-0000-0000-0000-000000000003';
+  device constant uuid := '9f000000-0000-0000-0000-000000000010';
   receipt constant uuid := '9f000000-0000-0000-0000-000000000100';
   link public.co_parent_links;
   tx jsonb := jsonb_build_array(jsonb_build_object(
@@ -67,9 +68,31 @@ begin
   assert not exists (select 1 from public.co_parent_links where id = link.id);
   assert not exists (select 1 from public.shared_blobs where link_id = link.id);
 
+  -- A refund between redemption and approval must prevent activation.
+  reset role;
+  update public.host_entitlements set lifetime = false, valid_until = now() - interval '1 day'
+    where user_id = host;
+  set local role authenticated;
   perform set_config('request.jwt.claim.sub', host::text, true);
+  begin
+    perform public.approve_guest(link.id);
+    raise exception 'approval accepted a lapsed host';
+  exception when raise_exception then
+    if sqlerrm <> 'not_found' then raise; end if;
+  end;
+  reset role;
+  perform public.refresh_host_entitlement(host);
+  set local role authenticated;
   perform public.approve_guest(link.id);
+  assert public.merge_link_activity(link.id, device, '{"outfit":"starCrown"}')->>'outfit' = 'starCrown';
   perform set_config('request.jwt.claim.sub', guest::text, true);
+  begin
+    perform public.merge_link_activity(link.id, device, '{"outfit":"starCrown"}');
+    raise exception 'VIP outfit accepted for a free guest';
+  exception when raise_exception then
+    if sqlerrm <> 'outfit_requires_pro' then raise; end if;
+  end;
+  assert public.merge_link_activity(link.id, device, '{"outfit":"none"}')->>'outfit' = 'none';
   assert exists (select 1 from public.shared_blobs where link_id = link.id);
   assert public.current_guest_link()->>'status' = 'active';
   reset role;

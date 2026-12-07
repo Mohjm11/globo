@@ -4,7 +4,38 @@
 //  Target membership: Widget extension + App.
 
 import AppIntents
+import StoreKit
 import WidgetKit
+
+enum ProProduct: String, CaseIterable {
+    // TODO: replace with your real product IDs from App Store Connect.
+    case annual   = "com.example.blobapp.pro.annual"
+    case monthly  = "com.example.blobapp.pro.monthly"
+    case lifetime = "com.example.blobapp.pro.lifetime"
+
+    var title: String {
+        switch self {
+        case .annual: "Annual"
+        case .monthly: "Monthly"
+        case .lifetime: "Lifetime"
+        }
+    }
+}
+
+/// Read StoreKit in the calling process. App Group values are only gameplay data.
+enum WidgetPurchaseAccess {
+    static func validUntil() async -> Date? {
+        var end: Date?
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result,
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  ProProduct(rawValue: transaction.productID) != nil else { continue }
+            let expiry = transaction.expirationDate ?? .distantFuture
+            if expiry > (end ?? .distantPast) { end = expiry }
+        }
+        return end
+    }
+}
 
 // MARK: - Widget configuration
 
@@ -56,8 +87,7 @@ enum AnswerEngine {
     }
 
     static func submit(questionID: String, slotID: String, windowID: String, generation: String, choice: Int,
-                       slot: BlobChoice = .mine, now: Date = .now) {
-        let isPro = SharedStore.isPro(at: now)
+                       slot: BlobChoice = .mine, isPro: Bool, now: Date = .now) {
         SharedStore.mutate { s in
             guard generation == Self.generation(for: slot, state: s),
                   let window = SlotScheduler.current(at: now, state: s, isPro: isPro), window.id == slotID, window.answerWindowID == windowID,
@@ -133,7 +163,10 @@ struct AnswerQuestionIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        AnswerEngine.submit(questionID: questionID, slotID: slotID, windowID: windowID, generation: generation, choice: choice, slot: blob)
+        let expiry = await WidgetPurchaseAccess.validUntil()
+        let now = Date.now
+        AnswerEngine.submit(questionID: questionID, slotID: slotID, windowID: windowID, generation: generation,
+                            choice: choice, slot: blob, isPro: expiry.map { now < $0 } ?? false, now: now)
         return .result()   // WidgetKit reloads the timeline after an in-widget intent
     }
 }
@@ -146,9 +179,8 @@ extension AnswerEngine {
 
     /// Updates SM-2, streak and care timer. Returns the coins earned for this answer.
     @discardableResult
-    static func submitPractice(cardID: String, isCorrect: Bool, awardCoins: Bool = true,
+    static func submitPractice(cardID: String, isCorrect: Bool, isPro: Bool, awardCoins: Bool = true,
                                now: Date = .now, calendar: Calendar = .current) -> Int {
-        let isPro = SharedStore.isPro
         var earned = 0
         SharedStore.mutate { s in
             var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)
@@ -162,7 +194,9 @@ extension AnswerEngine {
 
             guard awardCoins else { return }
             let today = calendar.startOfDay(for: now)
-            if s.practiceCoinsDay != today { s.practiceCoinsDay = today; s.practiceCoinsToday = 0 }
+            let lastRewardDay = s.practiceCoinsDay ?? .distantPast
+            guard today >= lastRewardDay else { return }
+            if today > lastRewardDay { s.practiceCoinsDay = today; s.practiceCoinsToday = 0 }
             if isCorrect && s.practiceCoinsToday < practiceDailyCoinCap {
                 s.practiceCoinsToday += practiceCoinsPerCorrect
                 earned = practiceCoinsPerCorrect * (isPro ? 2 : 1)

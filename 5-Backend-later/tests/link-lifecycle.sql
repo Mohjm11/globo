@@ -17,6 +17,7 @@ declare
   result jsonb;
   l public.co_parent_links;
   n uuid;
+  second_link uuid;
 begin
   perform set_config('request.jwt.claim.sub', host::text, true);
   l := public.create_invite('Mochi', 'none', 0, 'french');
@@ -55,6 +56,17 @@ begin
   exception when raise_exception then
     assert sqlerrm = 'nudge_cooldown';
   end;
+
+  -- Use a separate ended link to check that the sender cooldown spans memberships.
+  insert into public.co_parent_links(host_id, revoked_at) values (host, now()) returning id into second_link;
+  update public.nudges set link_id = second_link where id = n;
+  begin
+    perform public.send_nudge(l.id, 'cheer');
+    raise exception 'allowed sender to reset cooldown by changing links';
+  exception when raise_exception then
+    assert sqlerrm = 'nudge_cooldown';
+  end;
+  update public.nudges set link_id = l.id where id = n;
 
   -- Bind the token to one user in each APNs environment and block late callbacks on sign-out.
   perform set_config('request.jwt.claims', jsonb_build_object('session_id', device1)::text, true);

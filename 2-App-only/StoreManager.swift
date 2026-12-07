@@ -1,25 +1,10 @@
 //  StoreManager.swift
 //  Zero-dependency StoreKit 2: products, purchase, Transaction.updates, entitlements, restore.
-//  Target membership: App only (the widget reads the cached isPro flag from the App Group).
+//  Target membership: App only.
 
 import StoreKit
 import WidgetKit
 import Observation
-
-enum ProProduct: String, CaseIterable {
-    // TODO: replace with your real product IDs from App Store Connect.
-    case annual   = "com.example.blobapp.pro.annual"
-    case monthly  = "com.example.blobapp.pro.monthly"
-    case lifetime = "com.example.blobapp.pro.lifetime"
-
-    var title: String {
-        switch self {
-        case .annual: "Annual"
-        case .monthly: "Monthly"
-        case .lifetime: "Lifetime"
-        }
-    }
-}
 
 enum PurchaseOutcome {
     case success, cancelled, pending, failed(String)
@@ -46,7 +31,8 @@ final class StoreManager {
 
     private(set) var products: [Product] = []
     private(set) var loadState: LoadState = .idle
-    private(set) var isPro = false
+    var isPro: Bool { verifiedUntil.map { Date.now < $0 } ?? false }
+    private var verifiedUntil: Date?
     private(set) var activeProductID: String?
     private(set) var expirationDate: Date?
     private(set) var willAutoRenew: Bool?
@@ -181,17 +167,15 @@ final class StoreManager {
                 best = transaction
             }
         }
-        let renewal = await verifiedRenewal(for: best)
         guard entitlementRead == read else { return }
 
         let activeUntil = best.map { $0.expirationDate ?? .distantFuture }
-        let changed = isPro != (best != nil) || SharedStore.proExpiresAt != activeUntil
-        isPro = best != nil
+        let changed = verifiedUntil != activeUntil
         activeProductID = best?.productID
-        willAutoRenew = renewal
+        willAutoRenew = nil
         expirationDate = best?.expirationDate ?? (best == nil ? lastEnd : nil)
         defaults?.set(lastEnd, forKey: "lastSubscriptionEnd")
-        SharedStore.cachePro(until: activeUntil)
+        verifiedUntil = activeUntil
         if changed { WidgetCenter.shared.reloadAllTimelines() }
         expiryTask?.cancel()
         if let end = best?.expirationDate {
@@ -202,6 +186,9 @@ final class StoreManager {
                 } catch {}
             }
         }
+
+        let renewal = await verifiedRenewal(for: best)
+        if entitlementRead == read { willAutoRenew = renewal }
     }
 
     private func verifiedRenewal(for transaction: Transaction?) async -> Bool? {

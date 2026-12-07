@@ -112,7 +112,7 @@ struct PracticeView: View {
         guard picked == nil else { return }
         picked = index
         let correct = index == q.correctIndex
-        earned = AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct)
+        earned = AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct, isPro: store.isPro)
         state = SharedStore.load()
         mood = correct ? .happy : .sad
         if correct { Haptics.success(); SoundEngine.shared.play(.correct) }

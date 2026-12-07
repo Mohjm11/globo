@@ -44,7 +44,9 @@ struct BlobEntry: TimelineEntry {
                              mood: MoodResolver.mood(state, at: date),
                              energy: MoodResolver.energy(state, at: date))
         case .together, .second, .keptCopy:
-            guard let t = state.slotState(choice) else {
+            guard let t = state.slotState(choice),
+                  choice != .second || isPro,
+                  choice != .together || t.isPlayable(at: date) else {
                 return ShownBlob(outfit: .none, skinHex: state.skinHex, prop: .none, streak: 0, mood: .idle, energy: 1)
             }
             return ShownBlob(outfit: t.outfit.isVIP && !isPro ? .none : t.outfit, skinHex: t.skinHex,
@@ -106,9 +108,9 @@ enum TimelineBuilder {
         return .question(q)
     }
 
-    static func entries(now: Date, theme: WidgetTheme, choice: BlobChoice) -> [BlobEntry] {
+    static func entries(now: Date, theme: WidgetTheme, choice: BlobChoice, proUntil: Date?) -> [BlobEntry] {
         let state = SharedStore.load()
-        let isPro = SharedStore.isPro
+        let isPro = proUntil.map { now < $0 } ?? false
         let c = context(state, choice, isPro: isPro, at: now)
 
         var dates: Set<Date> = [now]
@@ -121,7 +123,7 @@ enum TimelineBuilder {
         }
 
         var checkpoints = Set(dates.sorted().prefix(16))
-        if let expiry = SharedStore.proExpiresAt, expiry > now, expiry <= now.addingTimeInterval(86_400) {
+        if let expiry = proUntil, expiry > now, expiry <= now.addingTimeInterval(86_400) {
             checkpoints.insert(expiry)
             SlotScheduler.boundaries(after: expiry, within: now.addingTimeInterval(86_400).timeIntervalSince(expiry),
                                      state: state, isPro: false).forEach { checkpoints.insert($0) }
@@ -129,7 +131,7 @@ enum TimelineBuilder {
         if let expiry = state.slotState(choice)?.accessUntil,
            expiry > now, expiry <= now.addingTimeInterval(86_400) { checkpoints.insert(expiry) }
         return checkpoints.sorted().map { date in
-            let proAtDate = SharedStore.isPro(at: date)
+            let proAtDate = proUntil.map { date < $0 } ?? false
             return BlobEntry(date: date, theme: theme, choice: choice, state: state, isPro: proAtDate,
                              phase: phase(at: date, state: state, isPro: proAtDate, choice: choice))
         }
@@ -154,12 +156,14 @@ struct BlobProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: BlobWidgetConfigIntent, in context: Context) async -> BlobEntry {
         if context.isPreview { return TimelineBuilder.placeholder() }
-        return TimelineBuilder.entries(now: .now, theme: configuration.theme, choice: configuration.blob).first
+        let expiry = await WidgetPurchaseAccess.validUntil()
+        return TimelineBuilder.entries(now: .now, theme: configuration.theme, choice: configuration.blob, proUntil: expiry).first
             ?? TimelineBuilder.placeholder()
     }
 
     func timeline(for configuration: BlobWidgetConfigIntent, in context: Context) async -> Timeline<BlobEntry> {
-        Timeline(entries: TimelineBuilder.entries(now: .now, theme: configuration.theme, choice: configuration.blob),
+        let expiry = await WidgetPurchaseAccess.validUntil()
+        return Timeline(entries: TimelineBuilder.entries(now: .now, theme: configuration.theme, choice: configuration.blob, proUntil: expiry),
                  policy: .atEnd)
     }
 }
