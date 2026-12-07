@@ -1,14 +1,14 @@
 PRIVACY POLICY
-Version 2026-12-07.2   |   Effective: December 7, 2026
+Version 2026-12-07.3   |   Effective: December 7, 2026
 
 1. THE SHORT VERSION
 
 - No ads. No ad IDs. No tracking across other apps or websites. We do not sell or share your data for advertising.
 - Most of what the App knows about you stays on your device: your blob, your progress, your streak.
-- Signing in is optional. The cloud account stores identifiers and any profile information supplied by the sign-in provider.
-- Co-Parenting (the only feature that uses the cloud) is for users who passed the age check, and it uses our cloud service.
+- Signing in is optional for free solo play. The cloud account stores identifiers and any profile information supplied by the sign-in provider.
+- Co-Parenting and account-bound Pro use our cloud service. Co-Parenting is for users who pass the age check.
 - If you are under the minimum age, the App runs local-only: no accounts, no cloud, no Co-Parenting.
-- You can delete everything in Settings at any time.
+- You can delete your Blobo account in Settings. See section 7 for records we retain to verify purchases and prevent abuse.
 
 2. WHO WE ARE
 
