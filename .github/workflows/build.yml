@@ -73,7 +73,6 @@ jobs:
       - name: Run unit tests
         id: tests
         if: steps.build.outcome == 'success'
-        continue-on-error: true
         run: |
           set -o pipefail
           xcodebuild test -project Globo.xcodeproj -scheme Globo \

@@ -12,7 +12,7 @@ import Security
 
 enum LegalVersion {
     static let terms = "2026-12-07.2"
-    static let privacy = "2026-12-07.1"
+    static let privacy = "2026-12-07.2"
 }
 
 // MARK: - Age policy

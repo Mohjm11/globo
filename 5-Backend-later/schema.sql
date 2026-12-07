@@ -809,7 +809,10 @@ begin
   if exists (select 1 from public.push_signed_out_sessions where session_id = sid) then
     raise exception 'not_signed_in';
   end if;
-  if p_token is null or p_token !~ '^[0-9a-f]{2,512}$' then raise exception 'invalid_token'; end if;
+  if p_token is null or length(p_token) not between 2 and 512
+     or length(p_token) % 2 <> 0 or p_token !~ '^[0-9a-f]+$' then
+    raise exception 'invalid_token';
+  end if;
   delete from public.device_tokens where installation_id = p_installation
     and environment = p_environment and token <> p_token;
   insert into public.device_tokens (user_id, token, environment, installation_id)
