@@ -49,7 +49,7 @@ final class StoreManager {
     private(set) var isPro = false
     private(set) var activeProductID: String?
     private(set) var expirationDate: Date?
-    private(set) var annualTrialEligible = false
+    private(set) var trialEligibleIDs: Set<String> = []
 
     @ObservationIgnored var cloudAccount: (() -> AuthAccount?)?
     @ObservationIgnored var reportCloudError: ((Error) -> Void)?
@@ -83,11 +83,18 @@ final class StoreManager {
         do {
             let fetched = try await Product.products(for: ProProduct.allCases.map(\.rawValue))
             products = ProProduct.allCases.compactMap { kind in
-                fetched.first { $0.id == kind.rawValue }
+                fetched.first { product in
+                    product.id == kind.rawValue &&
+                        product.type == (kind == .lifetime ? .nonConsumable : .autoRenewable)
+                }
             }
-            if let annual = product(.annual), let sub = annual.subscription {
-                annualTrialEligible = await sub.isEligibleForIntroOffer
+            var eligible: Set<String> = []
+            for product in products {
+                if let subscription = product.subscription, await subscription.isEligibleForIntroOffer {
+                    eligible.insert(product.id)
+                }
             }
+            trialEligibleIDs = eligible
             loadState = products.isEmpty ? .failed("Plans aren't available right now.") : .loaded
         } catch {
             loadState = .failed(error.localizedDescription)
@@ -165,6 +172,9 @@ final class StoreManager {
             guard case .verified(let transaction) = result,
                   transaction.revocationDate == nil, !transaction.isUpgraded,
                   ProProduct(rawValue: transaction.productID) != nil else { continue }
+            if let expiry = transaction.expirationDate, expiry > (lastEnd ?? .distantPast) {
+                lastEnd = expiry
+            }
             let expiry = transaction.expirationDate ?? .distantFuture
             if expiry > .now, best == nil || expiry > (best?.expirationDate ?? .distantFuture) {
                 best = transaction
@@ -216,6 +226,7 @@ final class StoreManager {
         var lineages = Set<UInt64>()
         for result in results {
             try Task.checkCancellation()
+            if let cloudAccount, cloudAccount()?.cloudID != accountID { return }
             guard case .verified(let transaction) = result,
                   transaction.ownershipType == .purchased,
                   ProProduct(rawValue: transaction.productID) != nil,
@@ -258,7 +269,7 @@ final class StoreManager {
 
     /// "7-day" for a free-trial intro offer, else nil. Read from App Store Connect, never hardcoded.
     func trialLength(_ product: Product) -> String? {
-        guard let offer = product.subscription?.introductoryOffer,
+        guard trialEligibleIDs.contains(product.id), let offer = product.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
         let n = offer.period.value * offer.periodCount
         switch offer.period.unit {

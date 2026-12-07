@@ -56,7 +56,22 @@ begin
     assert sqlerrm = 'nudge_cooldown';
   end;
 
-  insert into public.account_deletion_receipts(id, target_id) values (receipt, guest);
+  -- Bind the token to one user in each APNs environment and block late callbacks on sign-out.
+  perform set_config('request.jwt.claims', jsonb_build_object('session_id', device1)::text, true);
+  perform public.register_device_token('deadbeef', 'production', device2);
+  assert (select user_id = guest from public.device_tokens where token = 'deadbeef' and environment = 'production');
+  perform public.unregister_device_token(device2);
+  assert not exists (select 1 from public.device_tokens where token = 'deadbeef' and environment = 'production');
+  begin
+    perform public.register_device_token('deadbeef', 'production', device2);
+    raise exception 'accepted a registration after sign-out';
+  exception when raise_exception then
+    assert sqlerrm = 'not_signed_in';
+  end;
+
+  assert public.prepare_account_deletion(receipt, guest);
+  assert public.prepare_account_deletion(receipt, guest);
+  assert not public.prepare_account_deletion(receipt, host);
   delete from auth.users where id = guest;
   assert (select not (coins_by_user ? guest::text) and not (answered_by_user ? guest::text)
     from public.shared_blobs where link_id = l.id);

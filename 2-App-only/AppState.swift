@@ -171,7 +171,7 @@ final class AppState {
     /// Gate for Co-Parenting, CloudKit, sharing, nudges.
     var socialFeaturesEnabled: Bool { tier == .full }
 
-    var canUseSocialFeatures: Bool { socialFeaturesEnabled && hasCurrentConsent }
+    var canUseSocialFeatures: Bool { onboardingComplete && socialFeaturesEnabled && hasCurrentConsent }
 
     var hasCurrentConsent: Bool {
         guard let last = consents.last else { return false }

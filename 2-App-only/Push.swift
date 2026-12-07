@@ -35,6 +35,7 @@ enum PushRegistrar {
 
     private static var pending: Registration?
     private static var queued: Registration?
+    private static var callbackTimeout: Task<Void, Never>?
 
     static func requestAndRegister() async {
         guard let registration = await currentRegistration() else { return }
@@ -60,6 +61,12 @@ enum PushRegistrar {
             return
         }
         pending = registration
+        callbackTimeout = Task {
+            do {
+                try await Task.sleep(for: .seconds(20))
+                if pending == registration { finishRegistration() }
+            } catch {}
+        }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -79,6 +86,8 @@ enum PushRegistrar {
 
     private static func finishRegistration() {
         pending = nil
+        callbackTimeout?.cancel()
+        callbackTimeout = nil
         guard let next = queued else { return }
         queued = nil
         Task {

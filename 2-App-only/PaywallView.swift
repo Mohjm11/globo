@@ -186,7 +186,7 @@ struct PaywallView: View {
 
     private func planCard(_ kind: ProProduct, _ product: Product) -> some View {
         let isSelected = selected == kind
-        let trial = (kind == .annual && store.annualTrialEligible) ? store.trialLength(product) : nil
+        let trial = store.trialLength(product)
         return Button {
             selected = kind
             Haptics.squish()
@@ -196,7 +196,7 @@ struct PaywallView: View {
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(kind.title).font(Theme.Typography.bubble)
+                        Text(product.displayName).font(Theme.Typography.bubble)
                         if kind == .annual {
                             badge("Best Value", fill: Theme.Palette.honey)
                             if let pct = store.annualSavingsPercent {
@@ -237,19 +237,14 @@ struct PaywallView: View {
 
     private var ctaTitle: String {
         guard let p = store.product(selected) else { return "Continue" }
-        switch selected {
-        case .annual:
-            if store.annualTrialEligible, let t = store.trialLength(p) { return "Start \(t) free trial" }
-            return "Subscribe"
-        case .monthly: return "Subscribe"
-        case .lifetime: return "Unlock forever"
-        }
+        if let trial = store.trialLength(p) { return "Start \(trial) free trial" }
+        return p.subscription != nil ? "Subscribe" : "Unlock forever"
     }
 
     private var ctaSubline: String? {
         guard let p = store.product(selected) else { return nil }
         guard let period = store.periodLabel(p) else { return "\(p.displayPrice) one time. No renewals." }
-        let intro = (selected == .annual && store.annualTrialEligible && store.trialLength(p) != nil) ? "Then " : ""
+        let intro = (store.trialLength(p) != nil) ? "Then " : ""
         return "\(intro)\(p.displayPrice) per \(period). Cancel anytime."
     }
 
@@ -333,7 +328,7 @@ struct PaywallView: View {
             return "Blobo Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
         }
         guard let period = store.periodLabel(p) else { return "See the App Store purchase sheet for billing terms." }
-        let trial = (selected == .annual && store.annualTrialEligible) ? store.trialLength(p) : nil
+        let trial = store.trialLength(p)
         let opening = trial.map {
             "Your \($0) free trial starts today. When it ends you'll be charged \(p.displayPrice) per \(period)."
         } ?? "You'll be charged \(p.displayPrice) per \(period)."

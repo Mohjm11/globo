@@ -26,8 +26,7 @@ async function deliver(event: string, kind: string, sender: string | null): Prom
   });
   if (claimError) throw claimError;
   const jwt = deliveries?.length ? await apnsJWT() : null;
-  let retry = false;
-  for (const delivery of deliveries ?? []) {
+  const results = await Promise.allSettled((deliveries ?? []).map(async (delivery) => {
     const host = delivery.environment === "development" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
     let status = 503;
     try {
@@ -51,8 +50,9 @@ async function deliver(event: string, kind: string, sender: string | null): Prom
     const { error } = await admin.rpc("finish_nudge_delivery", {
       p_delivery: delivery.id, p_lease: delivery.lease_until, p_status: status,
     });
-    retry ||= !!error || (status !== 200 && status !== 410);
-  }
+    return !!error || (status !== 200 && status !== 410);
+  }));
+  const retry = results.some((result) => result.status === "rejected" || result.value);
 
   const { count, error: pendingError } = await admin.from("nudge_deliveries")
     .select("id", { count: "exact", head: true })

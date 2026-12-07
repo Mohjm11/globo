@@ -85,9 +85,11 @@ Deno.serve(async (req) => {
     const user = await requireUser(req);
     if (body.user_id !== user.id) return json({ error: "account_mismatch" }, 403);
     if (!receipt) {
-      const { error } = await admin.from("account_deletion_receipts")
-        .insert({ id: body.receipt_id, target_id: user.id });
+      const { data: created, error } = await admin.rpc("prepare_account_deletion", {
+        p_receipt: body.receipt_id, p_target: user.id,
+      });
       checkError(error, "Create deletion receipt");
+      if (!created) return json({ error: "account_deletion_retry" }, 409);
     }
 
     const { data: appleToken, error: lookupError } = await admin

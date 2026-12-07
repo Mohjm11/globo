@@ -388,6 +388,19 @@ from public.co_parent_links l
 where l.id = b.link_id and l.guest_id is not null
   and coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is not null;
 
+create or replace function public.prepare_account_deletion(p_receipt uuid, p_target uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform 1 from auth.users where id = p_target for key share;
+  if not found then
+    return exists (select 1 from public.account_deletion_receipts
+      where id = p_receipt and target_id = p_target and completed_at is not null);
+  end if;
+  insert into public.account_deletion_receipts (id, target_id) values (p_receipt, p_target)
+    on conflict (id) do nothing;
+  return exists (select 1 from public.account_deletion_receipts where id = p_receipt and target_id = p_target);
+end $$;
+
 -- Auth deletion and public-data cleanup commit together through FK cascades.
 create or replace function public.end_guest_links_on_delete() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -563,7 +576,7 @@ begin
   end if;
 
   select max(greatest(coalesce(revoked_at, '-infinity'), coalesce(guest_left_at, '-infinity')))
-    into last_end from public.co_parent_links where host_id = uid;
+    into last_end from public.co_parent_links where host_id = uid and guest_approved_at is not null;
   if last_end is not null and last_end > now() - interval '7 days' then raise exception 'cooldown'; end if;
 
   loop
@@ -754,7 +767,11 @@ begin
 
   return query
     update public.nudge_deliveries d set lease_until = now() + interval '2 minutes'
-      where d.nudge_id = p_event and d.finished_at is null and (d.lease_until is null or d.lease_until <= now())
+      where d.id in (
+        select q.id from public.nudge_deliveries q
+        where q.nudge_id = p_event and q.finished_at is null and (q.lease_until is null or q.lease_until <= now())
+        order by q.id limit 10 for update skip locked
+      )
       returning d.*;
 end $$;
 
@@ -765,7 +782,7 @@ language sql stable security definer set search_path = public as $$
     where n.created_at > now() - interval '4 hours' and public.link_status(l) = 'active'
       and exists (select 1 from public.nudge_deliveries d where d.nudge_id = n.id
         and d.finished_at is null and (d.lease_until is null or d.lease_until <= now()))
-    order by n.created_at limit 20
+    order by n.created_at limit 5
 $$;
 
 create or replace function public.finish_nudge_delivery(p_delivery uuid, p_lease timestamptz, p_status int)
@@ -824,14 +841,14 @@ grant execute on function
   public.unregister_device_token(uuid)
   to authenticated;
 
-revoke execute on function public.end_expired_links(uuid), public.sync_link_membership(),
+revoke execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.sync_link_membership(),
   public.end_guest_links_on_delete(), public.refresh_host_entitlement(uuid),
   public.record_apple_purchase(text, uuid, text, uuid, uuid, jsonb) from authenticated;
 grant execute on function public.record_apple_purchase(text, uuid, text, uuid, uuid, jsonb) to service_role;
 
 revoke execute on function public.claim_nudge_deliveries(uuid, uuid),
   public.finish_nudge_delivery(uuid, timestamptz, int), public.pending_nudge_events() from authenticated;
-grant execute on function public.end_expired_links(uuid), public.claim_nudge_deliveries(uuid, uuid),
+grant execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.claim_nudge_deliveries(uuid, uuid),
   public.finish_nudge_delivery(uuid, timestamptz, int), public.pending_nudge_events() to service_role;
 
 commit;
