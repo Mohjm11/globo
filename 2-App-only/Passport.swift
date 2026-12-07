@@ -269,7 +269,10 @@ struct SpeedFeedView: View {
 
     private var playsLeft: Int { max(0, SpeedFeedEngine.rewardedPlaysPerDay - todaysPlays) }
     private var todaysPlays: Int {
-        Calendar.current.isDateInToday(state.speedFeedDay ?? .distantPast) ? state.speedFeedPlaysToday : 0
+        let today = Calendar.current.startOfDay(for: .now)
+        let lastRewardDay = state.speedFeedDay ?? .distantPast
+        if lastRewardDay > today { return SpeedFeedEngine.rewardedPlaysPerDay }
+        return lastRewardDay == today ? state.speedFeedPlaysToday : 0
     }
 
     private var readyCard: some View {

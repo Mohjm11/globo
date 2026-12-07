@@ -18,7 +18,7 @@ enforced in SQL (`schema.sql`). The app reads through RLS and calls RPCs for wri
    - `APNS_KEY_ID`, `APNS_PRIVATE_KEY` (an APNs `.p8` key; can be the same key if enabled for both),
      The registered device environment selects the APNs endpoint.
 6. Configure App Store verification and deploy the two functions below.
-7. In the app, set the project URL and anon key in `BackendConfig.swift` and match the three product IDs in `StoreManager.swift`.
+7. In the app, set the project URL and anon key in `BackendConfig.swift` and match the three `ProProduct` IDs in `AnswerIntent.swift`.
 8. In Xcode, add the Push Notifications capability.
 
 ## App Store verification
