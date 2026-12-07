@@ -83,7 +83,7 @@ LEGAL & STORE (YOU)
 APP STORE CONNECT / PRODUCTS (YOU)
 ==================================================
 [ ] Create products in ONE subscription group: annual (7-day free intro), monthly, lifetime. Match IDs in
-    StoreManager.swift (ProProduct). Test prices: $4.99 / $29.99 / $59.99. Decide Family Sharing.
+    AnswerIntent.swift (ProProduct). Test prices: $4.99 / $29.99 / $59.99. Decide Family Sharing.
 [ ] Sandbox testers; test purchase, cancel, Ask to Buy, refund/revocation, restore on fresh install, trial
     eligibility, expiry. Verify "Save X%" figures against real prices.
 [ ] App icon, screenshots, listing, App Review notes (age gate, local-first, 1-pays-2-play, test accounts for
