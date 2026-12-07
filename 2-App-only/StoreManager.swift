@@ -49,6 +49,7 @@ final class StoreManager {
     private(set) var isPro = false
     private(set) var activeProductID: String?
     private(set) var expirationDate: Date?
+    private(set) var willAutoRenew: Bool?
     private(set) var trialEligibleIDs: Set<String> = []
 
     @ObservationIgnored var cloudAccount: (() -> AuthAccount?)?
@@ -180,12 +181,14 @@ final class StoreManager {
                 best = transaction
             }
         }
+        let renewal = await verifiedRenewal(for: best)
         guard entitlementRead == read else { return }
 
         let activeUntil = best.map { $0.expirationDate ?? .distantFuture }
         let changed = isPro != (best != nil) || SharedStore.proExpiresAt != activeUntil
         isPro = best != nil
         activeProductID = best?.productID
+        willAutoRenew = renewal
         expirationDate = best?.expirationDate ?? (best == nil ? lastEnd : nil)
         defaults?.set(lastEnd, forKey: "lastSubscriptionEnd")
         SharedStore.cachePro(until: activeUntil)
@@ -199,6 +202,19 @@ final class StoreManager {
                 } catch {}
             }
         }
+    }
+
+    private func verifiedRenewal(for transaction: Transaction?) async -> Bool? {
+        guard let transaction,
+              let subscription = products.first(where: { $0.id == transaction.productID })?.subscription,
+              let statuses = try? await subscription.status else { return nil }
+        for status in statuses {
+            if case .verified(let current) = status.transaction, current.id == transaction.id,
+               case .verified(let renewal) = status.renewalInfo {
+                return renewal.willAutoRenew
+            }
+        }
+        return nil
     }
 
     private func syncCloudPurchase(_ proof: VerificationResult<Transaction>? = nil) async {

@@ -77,6 +77,9 @@ struct PaywallView: View {
         .foregroundStyle(Theme.Palette.espresso)
         .sheet(item: $legal) { PolicyView(kind: $0) }
         .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
+        .onChange(of: manageSubscriptions) { _, showing in
+            if !showing { Task { await store.refreshEntitlements() } }
+        }
         .alert("Blobo Pro", isPresented: Binding(get: { message != nil },
                                                 set: { if !$0 { message = nil } })) {
             Button("OK") {}
@@ -281,7 +284,13 @@ struct PaywallView: View {
     private var proActiveCard: some View {
         VStack(spacing: 12) {
             if let end = store.expirationDate {
-                Text("Renews or ends \(end.formatted(date: .abbreviated, time: .omitted))")
+                let date = end.formatted(date: .abbreviated, time: .omitted)
+                let label = switch store.willAutoRenew {
+                case true?: "Scheduled to renew on \(date)"
+                case false?: "Expires on \(date)"
+                case nil: "Current period ends on \(date)"
+                }
+                Text(label)
                     .font(Theme.Typography.caption)
             } else {
                 Text("Lifetime access").font(Theme.Typography.caption)
