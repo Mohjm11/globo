@@ -41,7 +41,7 @@ struct CoParentStatusCard: View {
         case nil: return "Upgrade to Pro & invite your best friend for free, or join a friend's blob."
         case .invitePending: return "Invite sent. Waiting for your friend to enter the code."
         case .awaitingApproval: return coStore.role == .host ? "A friend entered your code. Tap Open to accept." : "Waiting for your friend to accept."
-        case .active: return "You're co-parenting \(coStore.blob?.name ?? "a blob"). Streak \(coStore.blob?.streak ?? cached?.streak ?? 0)."
+        case .active: return "You're co-parenting \(coStore.blob?.name ?? "a blob"). Streak \(coStore.blob?.streak ?? 0)."
         case .graceReadOnly: return "View only for now. Blobo Pro needs renewing."
         case .frozen: return "Frozen until Blobo Pro is renewed."
         default: return "Tap Open to see your shared blob."
