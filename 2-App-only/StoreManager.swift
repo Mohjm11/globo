@@ -48,8 +48,6 @@ final class StoreManager {
     private(set) var activeProductID: String?
     private(set) var expirationDate: Date?
     private(set) var annualTrialEligible = false
-    /// Set when Apple revokes/refunds a purchase (the Co-Parenting host freezes immediately).
-    private(set) var revokedAt: Date?
 
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
     static let proCacheKey = "isPro"
@@ -65,7 +63,6 @@ final class StoreManager {
             for await result in Transaction.updates {
                 guard let self else { return }
                 if case .verified(let transaction) = result {
-                    if transaction.revocationDate != nil { await self.markRevoked() }
                     await transaction.finish()
                 }
                 await self.refreshEntitlements()
@@ -148,7 +145,6 @@ final class StoreManager {
         }
 
         let changed = (pro != isPro)
-        if pro { revokedAt = nil }
         isPro = pro
         activeProductID = activeID
         expirationDate = expires
@@ -158,7 +154,30 @@ final class StoreManager {
         if changed { WidgetCenter.shared.reloadAllTimelines() }
     }
 
-    private func markRevoked() { revokedAt = .now }
+    /// Send signed StoreKit proofs to associate eligible purchases with the signed-in account.
+    func reconcilePurchases(userID: String) async throws {
+        guard BackendConfig.isConfigured, let accountID = UUID(uuidString: userID) else { return }
+        var firstError: Error?
+        var recordedPurchase = false
+        for await result in Transaction.currentEntitlements {
+            try Task.checkCancellation()
+            guard case .verified(let transaction) = result,
+                  transaction.revocationDate == nil, !transaction.isUpgraded,
+                  transaction.ownershipType == .purchased,
+                  ProProduct(rawValue: transaction.productID) != nil,
+                  transaction.appAccountToken == nil || transaction.appAccountToken == accountID else { continue }
+            do {
+                try await SupabaseClient.shared.invoke("reconcile-app-store", [
+                    "signedTransaction": result.jwsRepresentation,
+                    "userId": accountID.uuidString.lowercased(),
+                ])
+                recordedPurchase = true
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        if let firstError, !recordedPurchase { throw firstError }
+    }
 
     // MARK: Display helpers
 

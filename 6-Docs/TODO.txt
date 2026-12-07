@@ -35,15 +35,15 @@ BUILD / XCODE SETUP (YOU)
     reversed client ID URL scheme. Replace the placeholder "G" icon with Google's official asset.
 
 ==================================================
-BACKEND (YOU, ~30 min, see backend/README.md)
+BACKEND (YOU, ~30 min, see 5-Backend-later/README.md)
 ==================================================
-[ ] Create a Supabase project; run backend/schema.sql; enable Apple + Google auth providers (Google: skip nonce).
-[ ] Deploy the 4 edge functions; set secrets (Apple key, APNs key); set the App Store Server Notifications URL.
+[ ] Create a Supabase project; run 5-Backend-later/schema.sql; enable Apple + Google auth providers (Google: skip nonce).
+[ ] Deploy the 5 edge functions and set the secrets and App Store V2 URLs per 5-Backend-later/README.md.
 [ ] Paste project URL + anon key into BackendConfig.swift. Until then Co-Parenting shows "not set up".
 [ ] Test: sign in (Apple, Google), create invite, join from a 2nd account, approve, play, nudge, host Pro lapse
     (grace -> frozen -> renew), remove/leave, delete account (cloud rows gone, Apple token revoked).
-[ ] app-store-notifications verifies the JWS signature + root fingerprint only; add full certificate-chain
-    validation before production (comment in the file). Verify the Apple Root CA G3 fingerprint constant.
+[ ] Confirm Apple test delivery on both projects and test a Sandbox purchase made before sign-in,
+    including renewal, refund, and duplicate deliveries.
 [ ] Free tier pauses after inactivity and has usage limits; monitor.
 [ ] Android: the backend is ready for it; the Android app itself is not built.
 [ ] Universal links so an invite opens the app directly (needs a domain + apple-app-site-association). Today the

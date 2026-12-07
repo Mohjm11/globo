@@ -41,7 +41,7 @@ struct CoParentStatusCard: View {
         case nil: return "Upgrade to Pro & invite your best friend for free, or join a friend's blob."
         case .invitePending: return "Invite sent. Waiting for your friend to enter the code."
         case .awaitingApproval: return coStore.role == .host ? "A friend entered your code. Tap Open to accept." : "Waiting for your friend to accept."
-        case .active: return "You're co-parenting \(coStore.blob?.name ?? "a blob"). Streak \(coStore.blob?.streak ?? 0)."
+        case .active: return "You're co-parenting \(coStore.blob?.name ?? "a blob"). Streak \(coStore.blob?.streak ?? cached?.streak ?? 0)."
         case .graceReadOnly: return "View only for now. Blobo Pro needs renewing."
         case .frozen: return "Frozen until Blobo Pro is renewed."
         default: return "Tap Open to see your shared blob."
@@ -61,11 +61,6 @@ struct CoParentingHubView: View {
     @State private var code = ""
     @State private var state = SharedStore.load()
     private let time = TimeOfDay()
-
-    private var hostContext: HostContext {
-        HostContext(isPro: store.isPro, tier: app.tier ?? .restricted, proExpiresAt: store.expirationDate,
-                    lifetime: store.activeProductID == ProProduct.lifetime.rawValue)
-    }
 
     var body: some View {
         NavigationStack {
@@ -119,7 +114,7 @@ struct CoParentingHubView: View {
             Button(store.isPro ? "Create invite code" : "Upgrade to Pro") {
                 if store.isPro {
                     Task {
-                        await coStore.createInvite(account: app.account, host: hostContext)
+                        await coStore.createInvite(account: app.account, store: store)
                         await PushRegistrar.requestAndRegister()
                     }
                 } else {
@@ -225,6 +220,7 @@ struct CoParentingHubView: View {
     private func activeContent(_ status: LinkStatus) -> some View {
         let isHost = coStore.role == .host
         let blob = coStore.blob
+        let cached = state.together?.linkID == coStore.link?.id ? state.together : nil
         return VStack(spacing: 16) {
             banner(status, isHost: isHost)
 
@@ -232,14 +228,15 @@ struct CoParentingHubView: View {
                 ZStack {
                     RoomBackdrop.pastel(time: time, theme: Catalog.effectiveRoom(state, isPro: store.isPro))
                     BlobFigure(mood: state.together.map { MoodResolver.mood(together: $0, at: .now) } ?? .idle,
-                               outfit: blob?.outfit ?? .none, skin: Color(hex: blob?.skinHex ?? 0xF7E5A3), lighting: time)
+                               outfit: blob?.outfit ?? cached?.outfit ?? .none,
+                               skin: Color(hex: blob?.skinHex ?? cached?.skinHex ?? 0xF7E5A3), lighting: time)
                         .padding(.horizontal, 60).padding(.top, 12)
                 }
                 .frame(height: 200)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Text(blob?.name ?? "Our blob").font(Theme.Typography.title)
+                Text(blob?.name ?? cached?.name ?? "Our blob").font(Theme.Typography.title)
                 HStack(spacing: 16) {
-                    Label("\(blob?.streak ?? 0)-day streak", systemImage: "flame.fill")
+                    Label("\(blob?.streak ?? cached?.streak ?? 0)-day streak", systemImage: "flame.fill")
                     Label("\(blob?.totalCoins ?? 0) coins together", systemImage: "star.circle.fill")
                 }
                 .font(Theme.Typography.caption)

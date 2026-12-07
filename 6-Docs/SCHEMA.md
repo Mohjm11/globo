@@ -11,7 +11,7 @@ Local-first. Solo play never touches a server. Only Co-Parenting uses the cloud 
 | Widget-shared | `UserDefaults` (App Group) key `sharedState.v1` | Cards, coins, streak, feedback, schedule | Built (`SharedStore.swift`) |
 | Pro cache | `UserDefaults` (App Group) key `isPro` | Widget reads Pro status | Built (`StoreManager.swift`) |
 | Bundle | `Resources/vocab_*.json` | Vocabulary | Built |
-| Supabase (Postgres + RLS) | Cloud | Co-Parenting link, shared blob, nudges | Built (`backend/`, `CoParentingService.swift`), needs your project |
+| Supabase (Postgres + RLS) | Cloud | Co-Parenting link, shared blob, nudges | Built (`5-Backend-later/`, `CoParentingService.swift`), needs your project |
 
 Decision: stay on Codable-in-UserDefaults for now (simple, widget-safe). Move to SwiftData only if
 data outgrows it (hundreds of cards is fine). See TODO.txt.
@@ -67,7 +67,7 @@ Append-only. Re-consent is triggered when `LegalVersion` changes.
 ## 3. Co-Parenting (Supabase, cross-platform)
 
 Decision: Supabase free tier instead of CloudKit, because CloudKit is Apple-only and Android friends must be
-able to link. All rules are enforced in SQL (`backend/schema.sql`); the app only calls RPCs.
+able to link. SQL enforces access and membership rules (`5-Backend-later/schema.sql`). The app reads through RLS and writes through RPCs.
 
 ### Design
 - Tables: `co_parent_links`, `shared_blobs`, `redeem_attempts`, `device_tokens`, `apple_tokens` (service role only), `profiles`.
@@ -85,12 +85,15 @@ able to link. All rules are enforced in SQL (`backend/schema.sql`); the app only
 | `co_parent_links` | id, blob_id, host_id, guest_id, invite_code, invite_expires_at, guest_requested_at, guest_approved_at, host_pro_valid_until, host_pro_lifetime, pro_revoked_at, revoked_at, guest_left_at, host_deleted_at |
 | `shared_blobs` | link_id, name, outfit, skin_hex, language, appearance_updated_at, coins_by_user, answered_by_user, streak, last_active_day, last_answered_at, last_nudge_* |
 | `redeem_attempts` | user_id, at |
+| `host_entitlements` | server-owned aggregate of verified coverage, lifetime status, and revocations |
+| `apple_purchase_lineages`, `apple_transactions`, `apple_notifications` | server-only purchase association, verified transaction ledger, and deduplicated notification receipts |
 | `device_tokens` | user_id, token |
 | `apple_tokens` | user_id, refresh_token (for revocation on deletion) |
 
-### Edge functions (`backend/supabase/functions`)
+### Edge functions (`5-Backend-later/supabase/functions`)
 `apple-link` (store Apple refresh token), `delete-account` (revoke Apple token + delete all data + delete user),
-`nudge` (record + push), `app-store-notifications` (keep host Pro status correct server-side).
+`nudge` (record + push), `app-store-notifications` (verify Apple notifications and update host Pro),
+and `reconcile-app-store` (authenticate the user and reconcile signed StoreKit purchases with Apple history).
 
 ### Status is computed, never stored
 ```
@@ -98,7 +101,7 @@ hostDeleted / hostRemoved / guestLeft            → ended
 no guest: invite valid ? invitePending : inviteExpired
 guest set, not approved                           → awaitingApproval
 proRevokedAt (refund)                             → frozen immediately
-lifetime, or now ≤ hostProValidUntil              → active
+lifetime, or now < hostProValidUntil              → active
 now ≤ validUntil + 7 days                         → graceReadOnly
 else                                              → frozen (until 180 days, then ended)
 ```
@@ -108,21 +111,21 @@ Renewing Pro moves `hostProValidUntil` forward, so the link returns to `active` 
 | Event | Guest can | Shared blob |
 |---|---|---|
 | Host Pro active | play, nudge | live |
-| Pro ended (grace, 7 days) | view only | live, no new answers |
-| Grace over | view only (frozen) | frozen, nothing decays |
+| Pro ended (grace, 7 days) | view local cache | cloud access paused for guest |
+| Grace over | view local cache (frozen) | frozen, nothing decays |
 | Host renews | play again | resumes |
-| Refund / revocation | view only | frozen immediately |
+| Refund / revocation with no remaining Pro coverage | view local cache | frozen immediately |
 | Frozen 180 days | none | link may be ended and data deleted (local copy offered) |
 | Host removes guest / guest leaves | none | link ends; host may re-invite after 7 days |
 | Host deletes account | none | link ends; guest may keep a local solo copy |
 The Host's own solo blob and progress are always free and always theirs.
 
-### Known limits (no backend, $0)
-- The Guest's device trusts `hostProValidUntil` published by the Host's device. A tampered host client could
-  fake it. Real enforcement needs App Store Server Notifications on a small free backend (see TODO.txt).
-- If a Host renews but never opens the app, the record is stale. The 7-day grace period absorbs most cases.
-- Cooldown and one-slot rules are enforced client-side only.
-- CloudKit requires both people to be signed into iCloud.
+### Cloud authorization
+- The server derives host access from verified Apple transactions and checks it in the invite transaction.
+  Active and approved guests can fetch shared blob state. Other unended guests see a minimal status response.
+- Removed and departed guests lose both cloud reads and cloud status. The app offers a solo copy from its local cache.
+- Postgres enforces the cooldown and one open host slot and guest membership. Failed guesses are recorded
+  under a per-caller lock and remain in the rate-limit window.
 
 ## 4. Deletion map ("Delete My Account & All Data")
 | Data | Action | Status |
@@ -131,4 +134,4 @@ The Host's own solo blob and progress are always free and always theirs.
 | Google session | sign out | Built |
 | Cloud link + shared blob + device tokens + auth user | `delete-account` edge function | Built (needs deploy) |
 | Sign in with Apple token | revoked by `delete-account` | Built (needs deploy + Apple key) |
-| Subscription | not canceled automatically; user manages in Apple ID settings | Disclosed in UI |
+| Subscription | user manages in Apple ID settings. Claimed purchase IDs remain reserved after deleting the cloud account | Disclosed in UI |

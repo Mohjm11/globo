@@ -2,7 +2,7 @@
 
 Cross-platform Co-Parenting: iOS now, Android later. All rules (one guest slot, 30-minute single-use
 codes, 5 guesses per 10 minutes, host approval, 7-day grace, freeze, 7-day cooldown, nudge cooldown) are
-enforced in SQL (`schema.sql`). The app only calls RPCs; tables are read-only to participants via RLS.
+enforced in SQL (`schema.sql`). The app reads through RLS and calls RPCs for writes.
 
 ## Setup (about 30 minutes)
 1. Create a project at supabase.com (free).
@@ -11,23 +11,86 @@ enforced in SQL (`schema.sql`). The app only calls RPCs; tables are read-only to
    - Apple: enable; "Client IDs" = your app's bundle ID.
    - Google: enable; Client ID = your iOS OAuth client ID; turn on "Skip nonce checks" (needed for the
      Google iOS SDK flow used in the app).
-4. Install the Supabase CLI, then from this folder: `supabase link` and `supabase functions deploy apple-link delete-account nudge app-store-notifications`.
+4. Install the Supabase CLI, then from this folder: `supabase link` and `supabase functions deploy apple-link delete-account nudge`.
 5. Secrets (`supabase secrets set KEY=value`):
    - `APPLE_CLIENT_ID` (bundle ID), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`
      (a Sign in with Apple key `.p8`, newlines as `\n`)
    - `APNS_KEY_ID`, `APNS_PRIVATE_KEY` (an APNs `.p8` key; can be the same key if enabled for both),
      `APNS_SANDBOX=true` while testing
-6. App Store Connect > App > App Information > App Store Server Notifications (V2): set the URL of
-   `app-store-notifications` for both Production and Sandbox.
-7. In the app: put the project URL and the anon key into `BackendConfig.swift`.
-8. Xcode: add the Push Notifications capability.
+6. Configure App Store verification and deploy the two functions below.
+7. In the app, set the project URL and anon key in `BackendConfig.swift` and match the three product IDs in `StoreManager.swift`.
+8. In Xcode, add the Push Notifications capability.
 
-## Things to know
-- Free tier pauses a project after a week of inactivity and has usage limits. Fine for launch; watch it.
-- `app-store-notifications` verifies signatures but should also validate the full certificate chain
-  before production (see the comment in the file).
-- Purchases are mapped to users with `appAccountToken` (the app sets it when signed in). A purchase made
-  before signing in is picked up the next time the host's app publishes its entitlement.
-- Nobody can read another user's data: all policies are participant-only, and `apple_tokens` has no
-  policies at all (service role only).
-- Free-tier Realtime isn't used; the app refreshes on foreground and when you pull to refresh.
+## App Store verification
+
+Use a different Supabase project for Sandbox and Production. Run the SQL and set these secrets in each project.
+
+| Secret | Value |
+|---|---|
+| `APP_STORE_ENVIRONMENT` | Exactly `Production` or `Sandbox` |
+| `APPLE_CLIENT_ID` | App bundle ID, also used for Sign in with Apple |
+| `APP_STORE_APPLE_ID` | Numeric App Store Connect app ID, required in Production |
+| `APP_STORE_ROOT_CERTIFICATES` | Comma-separated base64 of trusted Apple root certificates in DER format |
+| `APP_STORE_MONTHLY_PRODUCT_ID`, `APP_STORE_ANNUAL_PRODUCT_ID` | The two auto-renewable subscription IDs |
+| `APP_STORE_LIFETIME_PRODUCT_ID` | The non-consumable lifetime purchase ID |
+| `APP_STORE_API_ISSUER_ID`, `APP_STORE_API_KEY_ID`, `APP_STORE_API_PRIVATE_KEY` | App Store Connect In-App Purchase API credentials, separate from Sign in with Apple credentials. Encode key newlines as `\n`. |
+
+Download the roots used by App Store signing chains (for example, Apple Root CA – G3) directly from
+[Apple PKI](https://www.apple.com/certificateauthority/). Encode each downloaded DER file with
+`openssl base64 -A -in AppleRootCA-G3.cer`. Update this list if Apple rotates its signing roots.
+The Edge Runtime needs outbound access to Apple's OCSP responder and App Store Server API. Apple's library
+checks the notification and nested transaction signatures, chains, and app identity. The server accepts only
+the configured product IDs with their matching purchase types and excludes Family Sharing purchases.
+
+From this directory, with the intended project linked:
+
+```sh
+supabase functions deploy app-store-notifications --no-verify-jwt
+supabase functions deploy reconcile-app-store --no-verify-jwt
+```
+
+The two function-specific gateway settings also live in `supabase/config.toml`. Apple sends no Supabase
+JWT or API key. Keep JWT verification off at the gateway for `app-store-notifications` and let the handler
+authenticate each request with Apple's signed payload. The separate `reconcile-app-store` handler requires
+an authenticated Supabase user and verifies the bearer with Supabase Auth before examining a StoreKit proof.
+Keep the other functions' gateway settings as configured for those functions.
+
+In App Store Connect → App Information → App Store Server Notifications, set the V2 Production and Sandbox URLs
+to the matching projects' HTTPS `/functions/v1/app-store-notifications` endpoints. Use Apple's Request a Test
+Notification API for each project and confirm delivery using Get Test Notification Status. Persistence and
+temporary verification failures return HTTP 503 so Apple can retry. Check notification history after an
+outage and replay any missed deliveries from Apple.
+
+A purchase with an `appAccountToken` is associated with that cloud UUID. Notifications for tokenless
+purchases are kept by original transaction ID. On sign-in, the app submits signed StoreKit transaction
+proofs, and the server verifies current Apple history, including revocations, before claiming a lineage.
+The first verified cloud account associated with a tokenless lineage keeps that association. Keep signed
+StoreKit proofs private. After account deletion the association's UUID is cleared, while the claim marker
+and Apple transaction identifiers remain reserved to prevent a purchase from being replayed onto a different
+account. Handle account recovery through a reviewed support process.
+
+## Upgrade an existing project
+
+- Back up the database and apply `schema.sql` as the database owner during a maintenance window. The SQL
+  runs in one transaction. Deploy the two functions and ship the compatible client together. Clients that
+  still call the old invite and entitlement RPCs need the update.
+- The upgrade invalidates legacy entitlement fields supplied by devices. Existing hosts regain verified
+  access when their purchases are reconciled by the updated app or verified notifications arrive. Use Apple's
+  notification history to backfill recent lifecycle events where needed.
+- Before applying the unique guest index, review duplicate unended memberships. The migration keeps the first
+  approved membership, or the earliest request when none were approved, and stamps `guest_left_at` on the
+  others. It preserves their rows, blobs, and cooldown history. Guests retain copies already saved on device.
+- Keep invite-attempt records for at least the current ten-minute rate-limit window. For example, periodically
+  delete rows older than one day. Keep notification UUIDs for the entire replay horizon and retain transaction
+  lineage records so a replay or older notification cannot recreate a claim or overwrite a newer refund.
+
+## Verification
+
+Run `tests/backend-security.sql` against a disposable PostgreSQL database with the Supabase schema and
+`schema.sql` applied. It rolls back its fixture data. In Sandbox, also test an unsigned-in purchase
+followed by sign-in, a renewal followed by an older notification, a refund, and removal/leave from two
+devices. Check that a pending guest sees only the status, and that a guest can keep a cached local copy after
+losing cloud access.
+
+The free tier pauses a project after inactivity and has usage limits. The app refreshes on foreground and
+when you pull to refresh.
