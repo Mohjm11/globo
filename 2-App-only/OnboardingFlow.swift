@@ -50,6 +50,7 @@ struct RootView: View {
 
     private func checkProgress() {
         guard app.onboardingComplete, let profile = app.profile else { return }
+        SharedStore.migrateLegacyIfNeeded()
         let snapshot = SharedStore.snapshot()
         health = snapshot.health
         if health == .ready && snapshot.state.language == nil && !SharedStore.syncProfile(profile) {

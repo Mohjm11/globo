@@ -256,7 +256,7 @@ enum WidgetRefresh {
 enum SharedStore {
     static let maximumStateBytes = 256 * 1024
     private static let fallbackLock = NSLock()
-    private static let erasedKey = "sharedState.erased"
+    private static let isExtension = Bundle.main.bundleURL.pathExtension == "appex"
     private static let legacyKey = "sharedState.v1"
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: SharedConfig.appGroupID) ?? .standard
@@ -291,13 +291,16 @@ enum SharedStore {
             guard let state = decode(data) else { return .corrupt }
             return .value(state)
         } catch let error as NSError {
-            return error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
-                ? .missing : .unavailable
+            let missing = error.domain == NSCocoaErrorDomain
+                && [NSFileReadNoSuchFileError, NSFileNoSuchFileError].contains(error.code)
+            return missing ? .missing : .unavailable
         }
     }
 
     private static func readLegacy() -> ReadResult {
-        guard let value = defaults.object(forKey: legacyKey) else { return .missing }
+        // Only the app migrates defaults. UserDefaults returns the whole Data
+        // value before its size can be checked.
+        guard !isExtension, let value = defaults.object(forKey: legacyKey) else { return .missing }
         return decode(value as? Data).map(ReadResult.value) ?? .corrupt
     }
 
@@ -309,16 +312,30 @@ enum SharedStore {
         }
     }
 
+    private static func eraseMarker(for url: URL) -> URL { url.appendingPathExtension("erased") }
+
+    private static func isErasePending(at url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: eraseMarker(for: url).path)
+    }
+
+    static func migrateLegacyIfNeeded() {
+        guard !isExtension, let url = fileURL, !FileManager.default.fileExists(atPath: url.path) else { return }
+        if case .value = readLegacy(), mutate({ _ in }) != nil { WidgetRefresh.request() }
+    }
+
     enum Health: Equatable { case ready, corrupt, unavailable }
 
     static func snapshot() -> (state: SharedState, health: Health) {
-        if defaults.bool(forKey: erasedKey) { return (SharedState(), .ready) }
         var result = ReadResult.unavailable
         if let url = fileURL {
             var error: NSError?
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
-                result = defaults.bool(forKey: erasedKey) ? .missing : read(readURL)
-                if case .missing = result, !defaults.bool(forKey: erasedKey) { result = readLegacy() }
+                if isErasePending(at: readURL) {
+                    result = .missing
+                } else {
+                    result = read(readURL)
+                    if case .missing = result { result = readLegacy() }
+                }
             }
         } else {
             result = readLegacy()
@@ -343,33 +360,36 @@ enum SharedStore {
         guard let url = fileURL else {
             fallbackLock.lock()
             defer { fallbackLock.unlock() }
-            let result = defaults.bool(forKey: erasedKey) ? .missing : readLegacy()
-            guard var state = initialState(result) else { return nil }
+            guard !isExtension, var state = initialState(readLegacy()) else { return nil }
             body(&state)
             guard let data = encode(state) else { return nil }
             defaults.set(data, forKey: legacyKey)
-            defaults.removeObject(forKey: erasedKey)
             return state
         }
         var out: SharedState?
         var error: NSError?
         NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &error) { writeURL in
-            let result = defaults.bool(forKey: erasedKey) ? .missing : read(writeURL)
+            let erasing = isErasePending(at: writeURL)
+            let result = erasing ? .missing : read(writeURL)
             let state: SharedState?
             switch result {
-            case .missing: state = initialState(defaults.bool(forKey: erasedKey) ? .missing : readLegacy())
-            default: state = initialState(result)
+            case .missing:
+                // An old widget action must wait for the app to adopt or migrate a blob.
+                guard !isExtension else { return }
+                state = initialState(erasing ? .missing : readLegacy())
+            default:
+                state = initialState(result)
             }
             guard var state else { return }
             body(&state)
             if let data = encode(state) {
                 do {
                     try data.write(to: writeURL, options: .atomic)
-                    defaults.removeObject(forKey: legacyKey)
-                    defaults.removeObject(forKey: erasedKey)
+                    if !isExtension { defaults.removeObject(forKey: legacyKey) }
+                    if erasing { try FileManager.default.removeItem(at: eraseMarker(for: writeURL)) }
                     out = state
                 } catch {
-                    // Preserve the previous file; a later write can retry.
+                    // Atomic replacement and the erase marker keep failed writes hidden.
                 }
             }
         }
@@ -391,21 +411,20 @@ enum SharedStore {
 
     static func erase() {
         if let url = fileURL {
-            // Keep the old file hidden if the device temporarily denies removal.
-            defaults.set(true, forKey: erasedKey)
             defaults.removeObject(forKey: legacyKey)
             var error: NSError?
             NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &error) { writeURL in
-                defaults.set(true, forKey: erasedKey)
                 do {
                     try FileManager.default.removeItem(at: writeURL)
-                    defaults.removeObject(forKey: erasedKey)
+                    try? FileManager.default.removeItem(at: eraseMarker(for: writeURL))
                 } catch CocoaError.fileNoSuchFile {
-                    defaults.removeObject(forKey: erasedKey)
+                    try? FileManager.default.removeItem(at: eraseMarker(for: writeURL))
                 } catch {
-                    // The next successful write starts from an empty state.
+                    // Hide an inaccessible file until the app can replace it with fresh state.
+                    try? Data().write(to: eraseMarker(for: writeURL), options: .atomic)
                 }
             }
+            if error != nil { try? Data().write(to: eraseMarker(for: url), options: .atomic) }
         } else {
             fallbackLock.lock()
             defaults.removeObject(forKey: legacyKey)
