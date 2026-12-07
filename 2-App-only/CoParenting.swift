@@ -44,6 +44,9 @@ struct CoParentLink: Codable, Identifiable, Equatable {
 
     var revokedAt: Date?                   // host removed guest
     var guestLeftAt: Date?
+    var serverStatus: String?
+    var nextTransitionAt: Date?
+    var frozenSince: Date?
     var hostDeletedAt: Date?
 }
 
@@ -96,7 +99,7 @@ enum CoParenting {
     }
 
     enum RedeemError: Error, Equatable {
-        case invalidCode, expired, alreadyClaimed, guestIsHost, guestNotEligible, hostProLapsed
+        case invalidCode, expired, alreadyClaimed, guestIsHost, guestNotEligible, hostProLapsed, alreadyInLink
     }
 
     // MARK: Invites
@@ -116,11 +119,13 @@ enum CoParenting {
         guard host.isPro else { return .failure(.hostNotPro) }
 
         let mine = existing.filter { $0.hostUserID == hostUserID }
-        if mine.contains(where: { status(of: $0, now: now).holdsGuestSlot }) {
+        if existing.contains(where: {
+            ($0.hostUserID == hostUserID || $0.guestUserID == hostUserID) && status(of: $0, now: now).holdsGuestSlot
+        }) {
             return .failure(.guestSlotInUse)
         }
         let cooldown = TimeInterval(CoParentPolicy.guestCooldownDays) * CoParentPolicy.day
-        if let last = mine.compactMap({ $0.revokedAt ?? $0.guestLeftAt }).max(), now < last + cooldown {
+        if let last = mine.filter({ $0.guestApprovedAt != nil }).compactMap({ $0.revokedAt ?? $0.guestLeftAt }).max(), now < last + cooldown {
             return .failure(.cooldown(until: last + cooldown))
         }
 
@@ -134,10 +139,13 @@ enum CoParenting {
 
     /// Guest enters the code. Does NOT grant access: the host must approve (anti-stranger safeguard).
     static func redeem(_ link: inout CoParentLink, code: String, guestUserID: String,
-                       guestTier: AccessTier, now: Date = .now) -> Result<Void, RedeemError> {
+                       guestTier: AccessTier, existing: [CoParentLink] = [], now: Date = .now) -> Result<Void, RedeemError> {
         guard guestUserID != link.hostUserID else { return .failure(.guestIsHost) }
         guard guestTier == .full else { return .failure(.guestNotEligible) }
         guard link.guestUserID == nil else { return .failure(.alreadyClaimed) }
+        guard !existing.contains(where: {
+            ($0.hostUserID == guestUserID || $0.guestUserID == guestUserID) && status(of: $0, now: now).holdsGuestSlot
+        }) else { return .failure(.alreadyInLink) }
         guard let invite = link.invite, invite.code == code else { return .failure(.invalidCode) }
         guard now < invite.expiresAt else { return .failure(.expired) }
         guard hostProIsValid(link, now: now) else { return .failure(.hostProLapsed) }
@@ -180,7 +188,22 @@ enum CoParenting {
     static func hostProIsValid(_ link: CoParentLink, now: Date) -> Bool {
         if link.proRevokedAt != nil { return false }
         if link.hostProLifetime { return true }
-        return now <= (link.hostProValidUntil ?? .distantPast)
+        return now < (link.hostProValidUntil ?? .distantPast)
+    }
+
+    static func serverStatus(of link: CoParentLink) -> LinkStatus {
+        switch link.serverStatus {
+        case "active": return .active
+        case "invite_pending": return link.invite.map { .invitePending(expires: $0.expiresAt) } ?? .inviteExpired
+        case "awaiting_approval": return .awaitingApproval
+        case "grace": return .graceReadOnly(until: link.nextTransitionAt ?? .distantPast)
+        case "frozen":
+            let since = link.frozenSince ?? link.hostProRefreshedAt
+            return .frozen(since: since)
+        case "ended": return .ended(.frozenRetentionExpired)
+        case "invite_expired": return .inviteExpired
+        default: return status(of: link)
+        }
     }
 
     static func status(of link: CoParentLink, now: Date = .now) -> LinkStatus {
@@ -192,7 +215,12 @@ enum CoParenting {
             if let inv = link.invite, now < inv.expiresAt { return .invitePending(expires: inv.expiresAt) }
             return .inviteExpired
         }
-        guard link.guestApprovedAt != nil else { return .awaitingApproval }
+        guard link.guestApprovedAt != nil else {
+            if let requested = link.guestRequestedAt, now >= requested.addingTimeInterval(7 * CoParentPolicy.day) {
+                return .inviteExpired
+            }
+            return .awaitingApproval
+        }
 
         if let revoked = link.proRevokedAt { return frozenOrEnded(since: revoked, now: now) }
         if link.hostProLifetime { return .active }
@@ -201,13 +229,13 @@ enum CoParenting {
         }
         if now < validUntil { return .active }
         let graceEnd = validUntil.addingTimeInterval(TimeInterval(CoParentPolicy.graceDays) * CoParentPolicy.day)
-        if now <= graceEnd { return .graceReadOnly(until: graceEnd) }
+        if now < graceEnd { return .graceReadOnly(until: graceEnd) }
         return frozenOrEnded(since: graceEnd, now: now)
     }
 
     private static func frozenOrEnded(since: Date, now: Date) -> LinkStatus {
         let retention = TimeInterval(CoParentPolicy.frozenRetentionDays) * CoParentPolicy.day
-        return now > since + retention ? .ended(.frozenRetentionExpired) : .frozen(since: since)
+        return now >= since + retention ? .ended(.frozenRetentionExpired) : .frozen(since: since)
     }
 
     static func guestPermissions(for status: LinkStatus) -> GuestPermissions {
@@ -253,6 +281,8 @@ struct SharedBlobRecord: Codable, Equatable {
     var appearanceUpdatedAt: Date
     var language: AppLanguage = .french
 
+    var deviceCoins: Int?
+    var deviceAnswers: Int?
     var coinsByUser: [String: Int] = [:]
     var answeredByUser: [String: Int] = [:]
     var streak = 0

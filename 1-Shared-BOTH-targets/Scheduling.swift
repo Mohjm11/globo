@@ -12,6 +12,10 @@ struct Slot: Equatable {
     let id: String
     let start: Date
     let end: Date
+
+    var answerWindowID: String {
+        "\(start.timeIntervalSinceReferenceDate):\(end.timeIntervalSinceReferenceDate)"
+    }
 }
 
 enum SlotScheduler {
@@ -33,16 +37,24 @@ enum SlotScheduler {
             while m < hardEnd { starts.append(m); m += interval }
         } else {
             starts = freeStartHours.map { $0 * 60 }
-            hardEnd = 24 * 60 - 1
+            hardEnd = 24 * 60
         }
 
-        func date(_ minutes: Int) -> Date {
-            calendar.date(byAdding: .minute, value: minutes, to: dayStart) ?? dayStart
+        func date(_ minutes: Int) -> Date? {
+            if minutes == 1440 { return calendar.date(byAdding: .day, value: 1, to: dayStart) }
+            guard minutes >= 0 && minutes < 1440 else { return nil }
+            let target = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0,
+                                       of: dayStart, matchingPolicy: .strict, repeatedTimePolicy: .first)
+            return target.flatMap { calendar.isDate($0, inSameDayAs: dayStart) ? $0 : nil }
         }
-        return starts.enumerated().map { i, m in
-            let end = i + 1 < starts.count ? starts[i + 1] : hardEnd
-            let id = String(format: "%04d%02d%02d-%04d", c.year ?? 0, c.month ?? 0, c.day ?? 0, m)
-            return Slot(id: id, start: date(m), end: date(end))
+        let timedStarts = starts.compactMap { minute in date(minute).map { (minute, $0) } }
+        let end = date(hardEnd) ?? calendar.date(bySettingHour: hardEnd / 60, minute: hardEnd % 60,
+                                                 second: 0, of: dayStart, matchingPolicy: .nextTime)
+        return timedStarts.enumerated().compactMap { i, entry in
+            let (minute, start) = entry
+            guard let stop = i + 1 < timedStarts.count ? timedStarts[i + 1].1 : end, stop > start else { return nil }
+            let id = String(format: "%04d%02d%02d-%04d", c.year ?? 0, c.month ?? 0, c.day ?? 0, minute)
+            return Slot(id: id, start: start, end: stop)
         }
     }
 
@@ -87,6 +99,11 @@ struct Question: Equatable {
     let choices: [String]
     let correctIndex: Int
     let isNew: Bool
+
+    var id: String {
+        let fields = [slotID, cardID, String(correctIndex)] + choices
+        return String(StableHash.fnv1a(fields.map { "\($0.utf8.count):\($0)" }.joined()), radix: 16)
+    }
 }
 
 enum QuestionEngine {

@@ -59,7 +59,7 @@ struct OnboardingFlow: View {
                         case .consent:
                             ConsentView(tier: app.tier ?? .restricted) {
                                 app.recordConsent()
-                                go(.setup)
+                                if !app.onboardingComplete { go(.setup) }
                             }
                         case .setup:
                             SetupView(language: $language, outfit: $outfit,

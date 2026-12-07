@@ -1,6 +1,6 @@
 // Shared helpers for the edge functions.
-import { createClient, SupabaseClient, User } from "https://esm.sh/@supabase/supabase-js@2";
-import * as jose from "https://deno.land/x/jose@v5.2.0/index.ts";
+import { createClient, type SupabaseClient, type User } from "npm:@supabase/supabase-js@2.120.0";
+import * as jose from "npm:jose@5.2.0";
 
 export const cors = {
   "Access-Control-Allow-Origin": "*",

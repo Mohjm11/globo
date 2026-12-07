@@ -98,8 +98,8 @@ struct ShopView: View {
     private func tap(_ item: ShopItem) {
         let pro = store.isPro
         if ShopEngine.isOwned(item, state: state, isPro: pro) {
-            ShopEngine.equip(item, isPro: pro)
-            Haptics.squish()
+            if ShopEngine.equip(item, isPro: pro) { Haptics.squish() }
+            else { message = "Blobo couldn't save your outfit. Try again." }
         } else if item.proOnly {
             showPaywall = true
         } else {
@@ -111,6 +111,8 @@ struct ShopView: View {
             case .failure(.notEnoughCoins):
                 Haptics.wrong()
                 message = "You need \(item.price - state.coins) more coins. Answer words to earn them!"
+            case .failure(.storageUnavailable):
+                message = "Blobo couldn't save your purchase. Try again."
             case .failure:
                 break
             }

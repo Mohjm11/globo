@@ -5,6 +5,7 @@
 import SwiftUI
 
 struct MainTabs: View {
+    @Environment(AppState.self) private var app
     /// `-tab 2` on launch opens a specific tab (used for screenshots).
     @State private var selection = UserDefaults.standard.integer(forKey: "tab")
 
@@ -19,10 +20,15 @@ struct MainTabs: View {
             PassportView()
                 .tabItem { Label("Passport", systemImage: "book.closed.fill") }
                 .tag(2)
-            ShareStudioView()
-                .tabItem { Label("Share", systemImage: "camera.fill") }
-                .tag(3)
+            if app.canUseSocialFeatures {
+                ShareStudioView()
+                    .tabItem { Label("Share", systemImage: "camera.fill") }
+                    .tag(3)
+            }
         }
         .tint(Theme.Palette.espresso)
+        .onChange(of: app.canUseSocialFeatures, initial: true) { _, allowed in
+            if !allowed && selection == 3 { selection = 0 }
+        }
     }
 }

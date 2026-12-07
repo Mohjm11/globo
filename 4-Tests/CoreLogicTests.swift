@@ -103,7 +103,7 @@ final class CoParentingTests: XCTestCase {
         var state = SharedState()
         state.lifetimeCoins = 9_999
         state.totalAnswered = 2_000
-        state.together = TogetherState(linkID: linkID, cloudOwnerID: "guest", linkCoins: 10, linkAnswers: 3)
+        state.together = TogetherState(linkID: linkID, answerGeneration: UUID(), cloudOwnerID: "guest", linkCoins: 10, linkAnswers: 3)
 
         let shared = CoParentingStore.localRecord(base: base, linkID: linkID, myID: "guest", state: state)
         XCTAssertEqual(shared.coinsByUser["guest"], 10)
@@ -329,5 +329,37 @@ final class PassportAndSlotTests: XCTestCase {
         XCTAssertEqual(CoParentingError(BackendError.server("rate_limited")), .rateLimited)
         XCTAssertEqual(CoParentingError(BackendError.server("ERROR: slot_in_use")), .slotInUse)
         XCTAssertEqual(CoParentingError(BackendError.notConfigured), .notConfigured)
+    }
+}
+
+final class WidgetReadinessTests: XCTestCase {
+    func testSlotHoursFollowLocalClockAcrossDST() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for (month, day) in [(3, 8), (11, 1)] {
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
+            let slots = SlotScheduler.slots(on: date, state: SharedState(), isPro: false, calendar: calendar)
+            XCTAssertEqual(slots.map { calendar.component(.hour, from: $0.start) }, [8, 13, 19])
+        }
+
+        var state = SharedState()
+        state.activeStartHour = 1
+        state.activeEndHour = 4
+        state.askIntervalMinutes = 60
+        let spring = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8)))
+        let slots = SlotScheduler.slots(on: spring, state: state, isPro: true, calendar: calendar)
+        XCTAssertEqual(slots.map { calendar.component(.hour, from: $0.start) }, [1, 3])
+        XCTAssertTrue(slots.allSatisfy { $0.start < $0.end })
+    }
+
+    func testCorruptProgressDoesNotDecodeAsAnEmptyWallet() {
+        XCTAssertThrowsError(try JSONDecoder().decode(SharedState.self, from: Data(#"{"coins":"corrupt"}"#.utf8)))
+    }
+
+    func testSharedAccessClosesAtExpiry() {
+        let expiry = Date(timeIntervalSinceReferenceDate: 7_000)
+        let state = TogetherState(linkID: UUID(), accessUntil: expiry)
+        XCTAssertTrue(state.isPlayable(at: expiry.addingTimeInterval(-1)))
+        XCTAssertFalse(state.isPlayable(at: expiry))
     }
 }

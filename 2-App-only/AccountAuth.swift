@@ -79,7 +79,8 @@ enum AuthService {
     @MainActor
     static func signOutEverywhere() async {
         signOutGoogle()
-        await SupabaseClient.shared.signOut()
+        PushRegistrar.stopLocalDelivery()
+        await SupabaseClient.shared.signOut(installation: DeviceInstallation.id)
     }
 
     @MainActor
@@ -261,6 +262,8 @@ enum AccountDeletion {
         try await SupabaseClient.shared.deleteAccount(userID: id)
         guard app.cloudAccount?.cloudID == id else { return }
         AuthService.signOutGoogle()
+        PushRegistrar.stopLocalDelivery()
         app.eraseEverything()
+        SecureStore.delete("deletion.receipt." + id.uuidString.lowercased())
     }
 }

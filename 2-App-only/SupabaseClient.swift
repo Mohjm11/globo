@@ -146,12 +146,41 @@ actor SupabaseClient {
         return candidate
     }
 
-    func signOut() async {
-        let token = session?.accessToken
-        clearSession()
-        if let token {
-            _ = try? await send("/auth/v1/logout?scope=local", method: "POST", useSession: false, explicitBearer: token)
+    var pushRegistration: (user: UUID, generation: UInt64)? {
+        session.map { ($0.userID, generation) }
+    }
+
+    func registerPushToken(_ token: String, environment: String?, installation: UUID, user: UUID,
+                           generation expectedGeneration: UInt64) async {
+        guard generation == expectedGeneration, session?.userID == user, let environment else { return }
+        do {
+            try await rpcVoid("register_device_token", [
+                "p_token": token, "p_environment": environment,
+                "p_installation": installation.uuidString.lowercased(),
+            ])
+        } catch {
+            // Foreground registration retries while the session is still current.
         }
+    }
+
+    func signOut(installation: UUID) async {
+        let previous = session
+        clearSession()
+        guard let previous else { return }
+        var bearer = previous.accessToken
+        if previous.expiresAt <= .now,
+           let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": previous.refreshToken]),
+           let data = try? await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
+                                      body: body, useSession: false),
+           let cleanupSession = try? parseSession(data), cleanupSession.userID == previous.userID {
+            // Use the refreshed bearer only for cleanup of the signed-out session.
+            bearer = cleanupSession.accessToken
+        }
+        if let body = try? JSONSerialization.data(withJSONObject: ["p_installation": installation.uuidString.lowercased()]) {
+            _ = try? await send("/rest/v1/rpc/unregister_device_token", method: "POST",
+                                body: body, useSession: false, explicitBearer: bearer)
+        }
+        _ = try? await send("/auth/v1/logout?scope=local", method: "POST", useSession: false, explicitBearer: bearer)
     }
 
     func clearSession() {
@@ -174,15 +203,39 @@ actor SupabaseClient {
     }
 
     func deleteAccount(userID: UUID) async throws {
-        guard session?.userID == userID else { throw BackendError.reauthenticate }
-        let body = try JSONSerialization.data(withJSONObject: ["user_id": userID.uuidString.lowercased()])
-        do {
-            let result = try await send("/functions/v1/delete-account", method: "POST", body: body)
-            try requireSuccess(result)
-            clearSession()
-        } catch BackendError.notSignedIn {
+        let target = userID.uuidString.lowercased()
+        let key = "deletion.receipt." + target
+        let saved = SecureStore.get(key).flatMap { String(data: $0, encoding: .utf8) }
+        let receipt = saved ?? UUID().uuidString.lowercased()
+        let attempt = generation
+        let endpoint = "/functions/v1/delete-account"
+        var payload: [String: Any] = ["user_id": target, "receipt_id": receipt]
+
+        if session?.userID == userID {
+            SecureStore.set(Data(receipt.utf8), for: key)
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            do {
+                try requireSuccess(try await send(endpoint, method: "POST", body: body))
+                clearSession()
+                return
+            } catch BackendError.notSignedIn {
+                // The response to a previous successful delete may have been lost.
+            }
+        } else if saved == nil {
             throw BackendError.reauthenticate
         }
+
+        payload["status_only"] = true
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        do {
+            try requireSuccess(try await send(endpoint, method: "POST", body: body, useSession: false))
+        } catch BackendError.server("deletion_unconfirmed") {
+            throw BackendError.reauthenticate
+        }
+        guard session == nil || (generation == attempt && session?.userID == userID) else {
+            throw BackendError.accountMismatch
+        }
+        clearSession()
     }
 
     private func store(_ s: SupabaseSession) {

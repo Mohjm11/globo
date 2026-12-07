@@ -4,7 +4,16 @@
 
 begin;
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+-- Fresh and legacy deployments may have installed pgcrypto into public.
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pgcrypto'
+             and extnamespace <> 'extensions'::regnamespace) then
+    alter extension pgcrypto set schema extensions;
+  end if;
+end $$;
 
 -- Remove obsolete RPC signatures and their existing grants when upgrading.
 drop function if exists public.create_invite(timestamptz, boolean, text, text, bigint, text);
@@ -45,6 +54,12 @@ create unique index if not exists active_invite_code on public.co_parent_links(i
   where invite_code is not null;
 create index if not exists links_guest on public.co_parent_links(guest_id);
 
+alter table public.co_parent_links add column if not exists expired_at timestamptz;
+drop index if exists public.one_open_link_per_host;
+create unique index one_open_link_per_host on public.co_parent_links(host_id)
+  where revoked_at is null and guest_left_at is null and host_deleted_at is null and expired_at is null;
+drop index if exists public.one_open_link_per_guest;
+
 -- Prevent a concurrent write between reconciling legacy duplicates and adding the index.
 lock table public.co_parent_links in share row exclusive mode;
 
@@ -55,13 +70,13 @@ with ranked as (
     partition by guest_id order by guest_approved_at nulls last, guest_requested_at nulls last, created_at, id
   ) as position
   from public.co_parent_links
-  where guest_id is not null and revoked_at is null and guest_left_at is null and host_deleted_at is null
+  where guest_id is not null and revoked_at is null and guest_left_at is null and host_deleted_at is null and expired_at is null
 )
 update public.co_parent_links l set guest_left_at = now()
 from ranked where ranked.id = l.id and ranked.position > 1;
 
 create unique index if not exists one_open_link_per_guest on public.co_parent_links(guest_id)
-  where guest_id is not null and revoked_at is null and guest_left_at is null and host_deleted_at is null;
+  where guest_id is not null and revoked_at is null and guest_left_at is null and host_deleted_at is null and expired_at is null;
 
 -- Use a separate Supabase project for each Apple environment. Include the environment in
 -- the Apple keys because transaction identifiers are scoped to that environment.
@@ -153,12 +168,87 @@ create table if not exists public.device_tokens (
   primary key (user_id, token)
 );
 
+alter table public.device_tokens add column if not exists environment text check (environment in ('development', 'production'));
+alter table public.device_tokens add column if not exists installation_id uuid;
+alter table public.device_tokens add column if not exists session_id uuid;
+-- Legacy registrations lack both identity and environment. Devices register again after upgrade.
+delete from public.device_tokens where environment is null or installation_id is null or session_id is null;
+alter table public.device_tokens alter column environment set not null;
+alter table public.device_tokens alter column installation_id set not null;
+alter table public.device_tokens alter column session_id set not null;
+alter table public.device_tokens drop constraint if exists device_tokens_pkey;
+alter table public.device_tokens add constraint device_tokens_pkey primary key (environment, token);
+create index if not exists device_tokens_user_installation on public.device_tokens(user_id, installation_id);
+
+create table if not exists public.push_signed_out_sessions (
+  session_id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  signed_out_at timestamptz not null default now()
+);
+
+create table if not exists public.nudges (
+  id uuid primary key default gen_random_uuid(),
+  link_id uuid not null references public.co_parent_links(id) on delete cascade,
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  recipient_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists nudges_sender_cooldown on public.nudges(link_id, sender_id, created_at desc);
+
+create table if not exists public.nudge_deliveries (
+  id uuid primary key default gen_random_uuid(),
+  nudge_id uuid not null references public.nudges(id) on delete cascade,
+  environment text not null,
+  token text not null,
+  installation_id uuid not null,
+  lease_until timestamptz,
+  finished_at timestamptz
+);
+create index if not exists nudge_deliveries_event on public.nudge_deliveries(nudge_id);
+alter table public.nudges enable row level security;
+alter table public.nudge_deliveries enable row level security;
+alter table public.push_signed_out_sessions enable row level security;
+revoke all on public.nudges, public.nudge_deliveries, public.push_signed_out_sessions from public, anon, authenticated;
+
 -- Service-role only (no policies): Sign in with Apple refresh tokens for revocation on deletion.
 create table if not exists public.apple_tokens (
   user_id uuid primary key references auth.users(id) on delete cascade,
   refresh_token text not null,
   created_at timestamptz not null default now()
 );
+
+-- One reservation across both roles, including pending invites and requests.
+create table if not exists public.link_memberships (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  link_id uuid not null references public.co_parent_links(id) on delete cascade
+);
+create index if not exists link_memberships_link on public.link_memberships(link_id);
+
+create table if not exists public.link_device_activity (
+  link_id uuid references public.co_parent_links(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade,
+  device_id uuid,
+  coins bigint not null check (coins >= 0),
+  answers bigint not null check (answers >= 0),
+  primary key (link_id, user_id, device_id)
+);
+
+alter table public.apple_tokens add column if not exists revoked_at timestamptz;
+alter table public.link_memberships enable row level security;
+alter table public.link_device_activity enable row level security;
+revoke all on public.link_memberships, public.link_device_activity from public, anon, authenticated;
+
+-- Short-lived confirmation survives auth.users deletion and a lost HTTP response.
+create table if not exists public.account_deletion_receipts (
+  id uuid primary key,
+  target_id uuid not null,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+create index if not exists account_deletion_receipts_target on public.account_deletion_receipts(target_id);
+alter table public.account_deletion_receipts enable row level security;
+revoke all on public.account_deletion_receipts from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- RLS (read-only for participants)
 
@@ -200,21 +290,160 @@ create trigger on_auth_user_created after insert on auth.users
 
 -- ---------------------------------------------------------------- helpers
 
--- Mirrors CoParenting.status(of:) in the app.
+create or replace function public.link_frozen_since(l public.co_parent_links) returns timestamptz
+language sql immutable as $$
+  select case when l.pro_revoked_at > coalesce(l.host_pro_valid_until, '-infinity') then l.pro_revoked_at
+              else coalesce(l.host_pro_valid_until + interval '168 hours', l.guest_approved_at, l.created_at) end
+$$;
+
 create or replace function public.link_status(l public.co_parent_links) returns text
 language sql stable as $$
   select case
-    when l.host_deleted_at is not null or l.revoked_at is not null or l.guest_left_at is not null then 'ended'
-    when l.guest_id is null then
-      case when l.invite_expires_at is not null and l.invite_expires_at > now() then 'invite_pending'
-           else 'invite_expired' end
+    when coalesce(l.host_deleted_at, l.revoked_at, l.guest_left_at, l.expired_at) is not null then 'ended'
+    when l.guest_approved_at is null and
+      coalesce(l.guest_requested_at + interval '168 hours', l.invite_expires_at, l.created_at) <= now() then 'invite_expired'
+    when l.guest_id is null then 'invite_pending'
     when l.guest_approved_at is null then 'awaiting_approval'
     when l.host_pro_lifetime or l.host_pro_valid_until > now() then 'active'
+    when public.link_frozen_since(l) + interval '4320 hours' <= now() then 'ended'
     when l.pro_revoked_at > coalesce(l.host_pro_valid_until, '-infinity') then 'frozen'
-    when coalesce(l.host_pro_valid_until, '-infinity') + interval '7 days' >= now() then 'grace'
+    when l.host_pro_valid_until + interval '168 hours' > now() then 'grace'
     else 'frozen'
   end
 $$;
+
+create or replace function public.link_next_transition(l public.co_parent_links) returns timestamptz
+language sql stable as $$
+  select case public.link_status(l)
+    when 'invite_pending' then l.invite_expires_at
+    when 'awaiting_approval' then l.guest_requested_at + interval '168 hours'
+    when 'active' then case when not l.host_pro_lifetime then l.host_pro_valid_until end
+    when 'grace' then public.link_frozen_since(l)
+    when 'frozen' then public.link_frozen_since(l) + interval '4320 hours'
+  end
+$$;
+
+-- Release reservations and scrub guest-owned fields in the same transaction as a link ends.
+create or replace function public.sync_link_membership() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then
+    if (old.guest_id is distinct from new.guest_id or
+        coalesce(new.revoked_at, new.guest_left_at, new.host_deleted_at, new.expired_at) is not null)
+       and old.guest_id is not null then
+      update public.shared_blobs set
+        coins_by_user = coins_by_user - old.guest_id::text,
+        answered_by_user = answered_by_user - old.guest_id::text,
+        last_nudge_at = case when last_nudge_by = old.guest_id then null else last_nudge_at end,
+        last_nudge_kind = case when last_nudge_by = old.guest_id then null else last_nudge_kind end,
+        last_nudge_by = nullif(last_nudge_by, old.guest_id)
+      where link_id = new.id;
+      delete from public.link_device_activity where link_id = new.id and user_id = old.guest_id;
+      delete from public.nudges where link_id = new.id;
+    end if;
+
+    delete from public.link_memberships where link_id = new.id
+      and (coalesce(new.revoked_at, new.guest_left_at, new.host_deleted_at, new.expired_at) is not null
+        or user_id not in (new.host_id, coalesce(new.guest_id, new.host_id)));
+  end if;
+
+  if coalesce(new.revoked_at, new.guest_left_at, new.host_deleted_at, new.expired_at) is null then
+    insert into public.link_memberships (user_id, link_id)
+    select member, new.id from unnest(array[new.host_id, new.guest_id]) as member
+      where member is not null and not exists (
+        select 1 from public.link_memberships m where m.user_id = member and m.link_id = new.id
+      ) order by member;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.end_expired_links(p_user uuid default null) returns void
+language sql security definer set search_path = public as $$
+  update public.co_parent_links l set expired_at = now(), invite_code = null
+  where coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is null
+    and (p_user is null or p_user in (l.host_id, l.guest_id))
+    and public.link_status(l) in ('invite_expired', 'ended')
+$$;
+
+-- Bootstrap reservations on upgrade. Prefer established links, then oldest requests.
+select public.end_expired_links();
+do $$
+declare l public.co_parent_links;
+begin
+  for l in select * from public.co_parent_links
+    where coalesce(revoked_at, guest_left_at, host_deleted_at, expired_at) is null
+    order by guest_approved_at nulls last, guest_requested_at nulls last, created_at, id
+  loop
+    begin
+      insert into public.link_memberships(user_id, link_id)
+      select member, l.id from unnest(array[l.host_id, l.guest_id]) as member
+        where member is not null and not exists (
+          select 1 from public.link_memberships m where m.user_id = member and m.link_id = l.id
+        ) order by member;
+    exception when unique_violation then
+      update public.co_parent_links set expired_at = now(), invite_code = null where id = l.id;
+    end;
+  end loop;
+end $$;
+
+drop trigger if exists sync_link_membership on public.co_parent_links;
+create trigger sync_link_membership after insert or update of guest_id, revoked_at, guest_left_at, host_deleted_at, expired_at
+  on public.co_parent_links for each row execute function public.sync_link_membership();
+
+-- Scrub any historical guest keys left by earlier versions.
+update public.shared_blobs b set
+  coins_by_user = b.coins_by_user - l.guest_id::text,
+  answered_by_user = b.answered_by_user - l.guest_id::text,
+  last_nudge_at = case when b.last_nudge_by = l.guest_id then null else b.last_nudge_at end,
+  last_nudge_kind = case when b.last_nudge_by = l.guest_id then null else b.last_nudge_kind end,
+  last_nudge_by = nullif(b.last_nudge_by, l.guest_id)
+from public.co_parent_links l
+where l.id = b.link_id and l.guest_id is not null
+  and coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is not null;
+
+create or replace function public.prepare_account_deletion(p_receipt uuid, p_target uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform 1 from auth.users where id = p_target for key share;
+  if not found then
+    return exists (select 1 from public.account_deletion_receipts
+      where id = p_receipt and target_id = p_target and completed_at is not null);
+  end if;
+  insert into public.account_deletion_receipts (id, target_id) values (p_receipt, p_target)
+    on conflict (id) do nothing;
+  return exists (select 1 from public.account_deletion_receipts where id = p_receipt and target_id = p_target);
+end $$;
+
+-- Auth deletion and public-data cleanup commit together through FK cascades.
+create or replace function public.end_guest_links_on_delete() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform 1 from public.apple_tokens where user_id = old.id and revoked_at is null for update;
+  if found then raise exception 'apple_revocation_pending'; end if;
+  update public.co_parent_links set guest_left_at = coalesce(guest_left_at, now()), guest_id = null
+    where guest_id = old.id;
+  update public.account_deletion_receipts set completed_at = now()
+    where target_id = old.id and completed_at is null;
+  return old;
+end $$;
+drop trigger if exists end_guest_links_on_delete on auth.users;
+create trigger end_guest_links_on_delete before delete on auth.users
+  for each row execute function public.end_guest_links_on_delete();
+
+create or replace function public.current_host_link() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare result jsonb;
+begin
+  if auth.uid() is null then return null; end if;
+  perform public.end_expired_links(auth.uid());
+  select to_jsonb(l) || jsonb_build_object('shared_blobs', to_jsonb(b),
+      'server_status', public.link_status(l), 'next_transition_at', public.link_next_transition(l),
+      'frozen_since', case when public.link_status(l) = 'frozen' then public.link_frozen_since(l) end)
+    into result from public.co_parent_links l join public.shared_blobs b on b.link_id = l.id
+    where l.host_id = auth.uid() and public.link_status(l) not in ('ended', 'invite_expired')
+    order by l.created_at desc limit 1;
+  return result;
+end $$;
 
 -- Guest reads require approval, an unended membership, and current Pro access.
 -- Evaluate against the link even though guests have no direct SELECT policy on it.
@@ -237,23 +466,23 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'id', l.id,
     'status', public.link_status(l),
+    'next_transition_at', public.link_next_transition(l),
     'valid_until', case when public.link_status(l) in ('active', 'grace') then l.host_pro_valid_until end,
     'lifetime', case when public.link_status(l) = 'active' then l.host_pro_lifetime end,
-    'frozen_since', case when public.link_status(l) = 'frozen' then
-      case when l.pro_revoked_at > coalesce(l.host_pro_valid_until, '-infinity') then l.pro_revoked_at
-           else coalesce(l.host_pro_valid_until + interval '7 days', l.host_pro_refreshed_at) end
-      end,
+    'frozen_since', case when public.link_status(l) = 'frozen' then public.link_frozen_since(l) end,
     'blob_id', case when b.link_id is not null then l.blob_id end,
     'shared_blobs', to_jsonb(b)
   )
   from public.co_parent_links l
   left join public.shared_blobs b on b.link_id = l.id and public.link_status(l) = 'active'
-  where l.guest_id = auth.uid() and l.revoked_at is null and l.guest_left_at is null and l.host_deleted_at is null
+  where l.guest_id = auth.uid() and public.link_status(l) not in ('ended', 'invite_expired')
+  limit 1
 $$;
 
 -- Only called inside the service-role ingestion transaction, with the host lock held.
 create or replace function public.refresh_host_entitlement(p_user uuid) returns void
 language sql security definer set search_path = public as $$
+  select public.end_expired_links(p_user);
   insert into public.host_entitlements (user_id, valid_until, lifetime, revoked_at)
   select p_user, max(t.expires_at) filter (where t.revoked_at is null and not t.upgraded),
     coalesce(bool_or(t.lifetime and t.revoked_at is null and not t.upgraded), false), max(t.revoked_at)
@@ -270,7 +499,7 @@ language sql security definer set search_path = public as $$
          pro_revoked_at = case when not e.lifetime and e.revoked_at > coalesce(e.valid_until, '-infinity') then e.revoked_at end
     from public.host_entitlements e
    where l.host_id = p_user and e.user_id = p_user
-     and l.revoked_at is null and l.guest_left_at is null and l.host_deleted_at is null;
+     and coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is null;
 $$;
 
 -- Accepts only normalized, verified Apple data from the Edge Functions. Receipt, lineage,
@@ -357,21 +586,17 @@ begin
     raise exception 'host_not_pro';
   end if;
 
-  delete from public.co_parent_links
-   where host_id = uid and guest_id is null and revoked_at is null and guest_left_at is null
-     and (invite_expires_at is null or invite_expires_at <= now());
-
-  if exists (select 1 from public.co_parent_links
-              where host_id = uid and revoked_at is null and guest_left_at is null and host_deleted_at is null) then
+  perform public.end_expired_links(uid);
+  if exists (select 1 from public.link_memberships where user_id = uid) then
     raise exception 'slot_in_use';
   end if;
 
   select max(greatest(coalesce(revoked_at, '-infinity'), coalesce(guest_left_at, '-infinity')))
-    into last_end from public.co_parent_links where host_id = uid;
-  if last_end is not null and last_end > now() - interval '7 days' then raise exception 'cooldown'; end if;
+    into last_end from public.co_parent_links where host_id = uid and guest_approved_at is not null;
+  if last_end is not null and last_end > now() - interval '168 hours' then raise exception 'cooldown'; end if;
 
   loop
-    code := lpad((((('x' || encode(gen_random_bytes(4), 'hex'))::bit(32))::bigint) % 1000000)::text, 6, '0');
+    code := lpad((((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32))::bigint) % 1000000)::text, 6, '0');
     begin
       insert into public.co_parent_links
         (host_id, invite_code, invite_expires_at, host_pro_valid_until, host_pro_lifetime, pro_revoked_at)
@@ -380,6 +605,7 @@ begin
       exit;
     exception when unique_violation then
       get stacked diagnostics violated_constraint = constraint_name;
+      if violated_constraint = 'link_memberships_pkey' then raise exception 'slot_in_use'; end if;
       if violated_constraint <> 'active_invite_code' then raise; end if;
     end;
   end loop;
@@ -396,6 +622,7 @@ declare uid uuid := auth.uid(); l public.co_parent_links; attempted_at timestamp
 begin
   if uid is null then raise exception 'not_signed_in'; end if;
   perform pg_advisory_xact_lock(hashtextextended('redeem-invite:' || uid::text, 0));
+  perform public.end_expired_links(uid);
   attempted_at := clock_timestamp();
   if (select count(*) from public.redeem_attempts where user_id = uid and at > attempted_at - interval '10 minutes') >= 5 then
     return jsonb_build_object('error', 'rate_limited');
@@ -422,7 +649,7 @@ begin
      where id = l.id;
   exception when unique_violation then
     get stacked diagnostics violated_constraint = constraint_name;
-    if violated_constraint <> 'one_open_link_per_guest' then raise; end if;
+    if violated_constraint not in ('one_open_link_per_guest', 'link_memberships_pkey') then raise; end if;
     return jsonb_build_object('error', 'already_in_link');
   end;
   return jsonb_build_object('error', null);
@@ -433,7 +660,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   update public.co_parent_links set guest_approved_at = now()
    where id = p_link and host_id = auth.uid() and guest_id is not null and guest_approved_at is null
-     and revoked_at is null and guest_left_at is null and host_deleted_at is null;
+     and public.link_status(co_parent_links) = 'awaiting_approval';
   if not found then raise exception 'not_found'; end if;
 end $$;
 
@@ -441,8 +668,8 @@ create or replace function public.decline_guest(p_link uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   update public.co_parent_links
-     set guest_id = null, guest_requested_at = null, invite_code = null, invite_expires_at = null
-   where id = p_link and host_id = auth.uid() and guest_approved_at is null;
+     set expired_at = now(), invite_code = null
+   where id = p_link and host_id = auth.uid() and guest_approved_at is null and public.link_status(co_parent_links) in ('invite_pending', 'awaiting_approval');
   if not found then raise exception 'not_found'; end if;
 end $$;
 
@@ -462,71 +689,163 @@ begin
   if not found then raise exception 'not_found'; end if;
 end $$;
 
--- Conflict-free merge: per-user counters only grow; users can only write THEIR OWN counter key.
-create or replace function public.merge_link_activity(p_link uuid, p_payload jsonb)
-returns public.shared_blobs
+-- Each installation publishes its own monotonic totals. A retry is a no-op and
+-- two devices contribute independently. Link rows serialize writes and server timestamps.
+drop function if exists public.merge_link_activity(uuid, jsonb);
+create or replace function public.merge_link_activity(p_link uuid, p_device uuid, p_payload jsonb)
+returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); l public.co_parent_links; b public.shared_blobs;
-        p_day date := nullif(p_payload->>'last_active_day', '')::date;
-        p_app timestamptz := coalesce(nullif(p_payload->>'appearance_updated_at', '')::timestamptz, '-infinity');
-        p_ans timestamptz := nullif(p_payload->>'last_answered_at', '')::timestamptz;
+  old_coins bigint; old_answers bigint; next_coins bigint; next_answers bigint;
+  event_time timestamptz; event_day date;
 begin
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
   if not found then raise exception 'not_found'; end if;
   if public.link_status(l) <> 'active' then raise exception 'not_active'; end if;
-  select * into b from public.shared_blobs where link_id = p_link for update;
+  select * into strict b from public.shared_blobs where link_id = p_link for update;
+  event_time := clock_timestamp();
+  event_day := (event_time at time zone 'UTC')::date;
+  select coins, answers into old_coins, old_answers from public.link_device_activity
+    where link_id = p_link and user_id = uid and device_id = p_device;
+  old_coins := coalesce(old_coins, 0);
+  old_answers := coalesce(old_answers, 0);
+  next_coins := greatest(old_coins, (p_payload->>'coins')::bigint);
+  next_answers := greatest(old_answers, (p_payload->>'answers')::bigint);
+  insert into public.link_device_activity values (p_link, uid, p_device, next_coins, next_answers)
+    on conflict (link_id, user_id, device_id) do update set coins = excluded.coins, answers = excluded.answers;
+  b.coins_by_user := b.coins_by_user || jsonb_build_object(uid::text,
+    coalesce((b.coins_by_user->>uid::text)::bigint, 0) + next_coins - old_coins);
+  b.answered_by_user := b.answered_by_user || jsonb_build_object(uid::text,
+    coalesce((b.answered_by_user->>uid::text)::bigint, 0) + next_answers - old_answers);
+  if next_answers > old_answers then
+    b.last_answered_at := event_time;
+    if b.last_active_day is distinct from event_day then
+      b.streak := case when b.last_active_day = event_day - 1 then b.streak + 1 else 1 end;
+      b.last_active_day := event_day;
+    end if;
+  end if;
 
-  b.coins_by_user := public.jsonb_max_merge(b.coins_by_user, jsonb_build_object(uid::text,
-        coalesce((p_payload->'coins_by_user'->>uid::text)::bigint, 0)));
-  b.answered_by_user := public.jsonb_max_merge(b.answered_by_user, jsonb_build_object(uid::text,
-        coalesce((p_payload->'answered_by_user'->>uid::text)::bigint, 0)));
-  if p_ans is not null and (b.last_answered_at is null or p_ans > b.last_answered_at) then
-    b.last_answered_at := p_ans;
-  end if;
-  if p_day is not null and (b.last_active_day is null or p_day > b.last_active_day
-      or (p_day = b.last_active_day and coalesce((p_payload->>'streak')::int, 0) > b.streak)) then
-    b.last_active_day := p_day;
-    b.streak := coalesce((p_payload->>'streak')::int, b.streak);
-  end if;
-  if p_app > b.appearance_updated_at then
-    b.name := left(coalesce(nullif(p_payload->>'name', ''), b.name), 16);
-    b.outfit := coalesce(p_payload->>'outfit', b.outfit);
-    b.skin_hex := coalesce((p_payload->>'skin_hex')::bigint, b.skin_hex);
-    b.language := coalesce(p_payload->>'language', b.language);
-    b.appearance_updated_at := p_app;
+  if p_payload ? 'outfit' then
+    b.outfit := p_payload->>'outfit';
+    b.appearance_updated_at := event_time;
   end if;
 
-  update public.shared_blobs set name = b.name, outfit = b.outfit, skin_hex = b.skin_hex, language = b.language,
-         appearance_updated_at = b.appearance_updated_at, coins_by_user = b.coins_by_user,
-         answered_by_user = b.answered_by_user, streak = b.streak, last_active_day = b.last_active_day,
-         last_answered_at = b.last_answered_at
-   where link_id = p_link returning * into b;
-  return b;
+  update public.shared_blobs set outfit = b.outfit, appearance_updated_at = b.appearance_updated_at,
+    coins_by_user = b.coins_by_user, answered_by_user = b.answered_by_user, streak = b.streak,
+    last_active_day = b.last_active_day, last_answered_at = b.last_answered_at
+  where link_id = p_link returning * into b;
+  return to_jsonb(b) || jsonb_build_object('device_coins', next_coins, 'device_answers', next_answers);
 end $$;
 
--- Preset nudges only (no free text). Called by the `nudge` edge function, which then sends the push.
-create or replace function public.send_nudge(p_link uuid, p_kind text) returns void
+-- Transactionally record the in-app nudge, sender cooldown, and per-device outbox.
+drop function if exists public.send_nudge(uuid, text);
+create function public.send_nudge(p_link uuid, p_kind text) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid(); l public.co_parent_links; b public.shared_blobs;
+declare uid uuid := auth.uid(); l public.co_parent_links; event public.nudges; recipient uuid;
 begin
-  if p_kind not in ('missesYou', 'cheer', 'wakeUp', 'proud') then raise exception 'bad_kind'; end if;
+  if p_kind is null or p_kind not in ('missesYou', 'cheer', 'wakeUp', 'proud') then
+    raise exception 'bad_kind';
+  end if;
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
   if not found then raise exception 'not_found'; end if;
   if public.link_status(l) <> 'active' then raise exception 'not_active'; end if;
-  select * into b from public.shared_blobs where link_id = p_link for update;
-  if b.last_nudge_by = uid and b.last_nudge_at is not null and b.last_nudge_at > now() - interval '4 hours' then
+  recipient := case when uid = l.host_id then l.guest_id else l.host_id end;
+  select * into event from public.nudges where link_id = p_link and sender_id = uid
+    and created_at > now() - interval '4 hours' order by created_at desc limit 1;
+  if found then
+    if event.kind = p_kind and exists (select 1 from public.nudge_deliveries
+       where nudge_id = event.id and finished_at is null) then return event.id; end if;
     raise exception 'nudge_cooldown';
   end if;
-  update public.shared_blobs set last_nudge_at = now(), last_nudge_by = uid, last_nudge_kind = p_kind
-   where link_id = p_link;
+  insert into public.nudges (link_id, sender_id, recipient_id, kind)
+    values (p_link, uid, recipient, p_kind) returning * into event;
+  insert into public.nudge_deliveries (nudge_id, environment, token, installation_id)
+    select event.id, environment, token, installation_id from public.device_tokens where user_id = recipient;
+  update public.shared_blobs set last_nudge_at = event.created_at, last_nudge_by = uid, last_nudge_kind = p_kind
+    where link_id = p_link;
+  return event.id;
 end $$;
 
-create or replace function public.register_device_token(p_token text) returns void
+create or replace function public.claim_nudge_deliveries(p_event uuid, p_sender uuid)
+returns setof public.nudge_deliveries
 language plpgsql security definer set search_path = public as $$
+declare recipient uuid;
 begin
-  if auth.uid() is null then raise exception 'not_signed_in'; end if;
-  insert into public.device_tokens (user_id, token) values (auth.uid(), p_token)
-  on conflict (user_id, token) do update set updated_at = now();
+  select n.recipient_id into recipient from public.nudges n join public.co_parent_links l on l.id = n.link_id
+    where n.id = p_event and (p_sender is null or n.sender_id = p_sender)
+      and n.created_at > now() - interval '4 hours' and public.link_status(l) = 'active';
+  if not found then return; end if;
+
+  update public.nudge_deliveries d set finished_at = now()
+    where d.nudge_id = p_event and d.finished_at is null and not exists (
+      select 1 from public.device_tokens t where t.token = d.token and t.environment = d.environment
+        and t.user_id = recipient and t.installation_id = d.installation_id);
+
+  return query
+    update public.nudge_deliveries d set lease_until = now() + interval '2 minutes'
+      where d.id in (
+        select q.id from public.nudge_deliveries q
+        where q.nudge_id = p_event and q.finished_at is null and (q.lease_until is null or q.lease_until <= now())
+        order by q.id limit 10 for update skip locked
+      )
+      returning d.*;
+end $$;
+
+create or replace function public.pending_nudge_events()
+returns table (id uuid, kind text)
+language sql stable security definer set search_path = public as $$
+  select n.id, n.kind from public.nudges n join public.co_parent_links l on l.id = n.link_id
+    where n.created_at > now() - interval '4 hours' and public.link_status(l) = 'active'
+      and exists (select 1 from public.nudge_deliveries d where d.nudge_id = n.id
+        and d.finished_at is null and (d.lease_until is null or d.lease_until <= now()))
+    order by n.created_at limit 5
+$$;
+
+create or replace function public.finish_nudge_delivery(p_delivery uuid, p_lease timestamptz, p_status int)
+returns void language plpgsql security definer set search_path = public as $$
+declare d public.nudge_deliveries; recipient uuid;
+begin
+  update public.nudge_deliveries set lease_until = null,
+    finished_at = case when p_status in (200, 410) then now() end
+    where id = p_delivery and lease_until = p_lease returning * into d;
+  if found and p_status = 410 then
+    select recipient_id into recipient from public.nudges where id = d.nudge_id;
+    delete from public.device_tokens where token = d.token and environment = d.environment
+      and user_id = recipient and installation_id = d.installation_id and updated_at <= p_lease - interval '2 minutes';
+  end if;
+end $$;
+
+drop function if exists public.register_device_token(text);
+create or replace function public.register_device_token(p_token text, p_environment text, p_installation uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); sid uuid := (auth.jwt()->>'session_id')::uuid;
+begin
+  if uid is null or sid is null then raise exception 'not_signed_in'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('push:' || sid::text, 0));
+  if exists (select 1 from public.push_signed_out_sessions where session_id = sid) then
+    raise exception 'not_signed_in';
+  end if;
+  if p_token is null or length(p_token) not between 2 and 512
+     or length(p_token) % 2 <> 0 or p_token !~ '^[0-9a-f]+$' then
+    raise exception 'invalid_token';
+  end if;
+  delete from public.device_tokens where installation_id = p_installation
+    and environment = p_environment and token <> p_token;
+  insert into public.device_tokens (user_id, token, environment, installation_id, session_id)
+    values (uid, p_token, p_environment, p_installation, sid)
+    on conflict (environment, token) do update set user_id = excluded.user_id,
+      installation_id = excluded.installation_id, session_id = excluded.session_id, updated_at = now();
+end $$;
+
+create or replace function public.unregister_device_token(p_installation uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); sid uuid := (auth.jwt()->>'session_id')::uuid;
+begin
+  if uid is null or sid is null then raise exception 'not_signed_in'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('push:' || sid::text, 0));
+  insert into public.push_signed_out_sessions (session_id, user_id)
+    values (sid, uid) on conflict do nothing;
+  delete from public.device_tokens where user_id = uid and installation_id = p_installation and session_id = sid;
 end $$;
 
 -- ---------------------------------------------------------------- grants
@@ -536,12 +855,19 @@ grant execute on function
   public.create_invite(text, text, bigint, text),
   public.redeem_invite(text), public.approve_guest(uuid), public.decline_guest(uuid),
   public.remove_guest(uuid), public.leave_link(uuid),
-  public.can_read_shared_blob(uuid), public.current_guest_link(),
-  public.merge_link_activity(uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text)
+  public.can_read_shared_blob(uuid), public.current_guest_link(), public.current_host_link(),
+  public.merge_link_activity(uuid, uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text, text, uuid),
+  public.unregister_device_token(uuid)
   to authenticated;
 
-revoke execute on function public.refresh_host_entitlement(uuid),
+revoke execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.sync_link_membership(),
+  public.end_guest_links_on_delete(), public.refresh_host_entitlement(uuid),
   public.record_apple_purchase(text, uuid, text, uuid, uuid, jsonb) from authenticated;
 grant execute on function public.record_apple_purchase(text, uuid, text, uuid, uuid, jsonb) to service_role;
+
+revoke execute on function public.claim_nudge_deliveries(uuid, uuid),
+  public.finish_nudge_delivery(uuid, timestamptz, int), public.pending_nudge_events() from authenticated;
+grant execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.claim_nudge_deliveries(uuid, uuid),
+  public.finish_nudge_delivery(uuid, timestamptz, int), public.pending_nudge_events() to service_role;
 
 commit;

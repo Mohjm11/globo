@@ -21,13 +21,14 @@ enum WidgetTheme: String, AppEnum {
 
 /// Multi-blob home screens: add several widgets and point each at a different blob.
 enum BlobChoice: String, AppEnum {
-    case mine, together, second
+    case mine, together, second, keptCopy
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Blob"
     static let caseDisplayRepresentations: [BlobChoice: DisplayRepresentation] = [
         .mine: "My blob",
         .together: "Our blob (Co-Parenting)",
         .second: "My second blob (Pro)",
+        .keptCopy: "My saved blob",
     ]
 }
 
@@ -47,12 +48,26 @@ struct BlobWidgetConfigIntent: WidgetConfigurationIntent {
 enum AnswerEngine {
     static let baseCoins = 5
 
-    static func submit(cardID: String, slotID: String, isCorrect: Bool,
+    static func generation(for slot: BlobChoice, state: SharedState) -> String {
+        if slot == .mine { return String(state.createdAt.timeIntervalSinceReferenceDate) }
+        guard let snapshot = state.slotState(slot) else { return "" }
+        return snapshot.answerGeneration?.uuidString
+            ?? String(snapshot.createdAt.timeIntervalSinceReferenceDate)
+    }
+
+    static func submit(questionID: String, slotID: String, windowID: String, generation: String, choice: Int,
                        slot: BlobChoice = .mine, now: Date = .now) {
-        let isPro = SharedStore.isPro
+        let isPro = SharedStore.isPro(at: now)
         SharedStore.mutate { s in
+            guard generation == Self.generation(for: slot, state: s),
+                  let window = SlotScheduler.current(at: now, state: s, isPro: isPro), window.id == slotID, window.answerWindowID == windowID,
+                  let language = slot == .mine ? s.language : s.slotState(slot)?.language,
+                  let question = QuestionEngine.question(slot: window, language: language, state: s),
+                  question.id == questionID, question.choices.indices.contains(choice) else { return }
+            let cardID = question.cardID
+            let isCorrect = choice == question.correctIndex
             if slot != .mine {
-                guard let t = s.slotState(slot), t.isPlayable, t.answeredSlotID != slotID else { return }
+                guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID != slotID else { return }
                 if slot == .second && !isPro { return }
             } else {
                 guard s.answeredSlotID != slotID else { return }   // ignore double taps
@@ -99,22 +114,26 @@ struct AnswerQuestionIntent: AppIntent {
     static var isDiscoverable: Bool { false }
     static var openAppWhenRun: Bool { false }
 
-    @Parameter(title: "Card") var cardID: String
+    @Parameter(title: "Question") var questionID: String
     @Parameter(title: "Slot") var slotID: String
-    @Parameter(title: "Correct") var isCorrect: Bool
+    @Parameter(title: "Answer window") var windowID: String
+    @Parameter(title: "Choice") var choice: Int
+    @Parameter(title: "Blob generation") var generation: String
     @Parameter(title: "Blob") var blob: BlobChoice
 
     init() {}
 
-    init(cardID: String, slotID: String, isCorrect: Bool, blob: BlobChoice = .mine) {
-        self.cardID = cardID
+    init(questionID: String, slotID: String, windowID: String, generation: String, choice: Int, blob: BlobChoice) {
+        self.questionID = questionID
         self.slotID = slotID
-        self.isCorrect = isCorrect
+        self.windowID = windowID
+        self.generation = generation
+        self.choice = choice
         self.blob = blob
     }
 
     func perform() async throws -> some IntentResult {
-        AnswerEngine.submit(cardID: cardID, slotID: slotID, isCorrect: isCorrect, slot: blob)
+        AnswerEngine.submit(questionID: questionID, slotID: slotID, windowID: windowID, generation: generation, choice: choice, slot: blob)
         return .result()   // WidgetKit reloads the timeline after an in-widget intent
     }
 }

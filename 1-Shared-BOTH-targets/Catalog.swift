@@ -40,7 +40,7 @@ struct ShopItem: Identifiable, Equatable {
     var prop: BlobProp? { if case .prop(let p) = kind { p } else { nil } }
 }
 
-enum ShopError: Error, Equatable { case notEnoughCoins, needsPro, alreadyOwned }
+enum ShopError: Error, Equatable { case notEnoughCoins, needsPro, alreadyOwned, storageUnavailable }
 
 enum Catalog {
     static let items: [ShopItem] = [
@@ -118,7 +118,9 @@ enum ShopEngine {
     // Persisting wrappers (app UI)
     static func buy(_ item: ShopItem, isPro: Bool) -> Result<Void, ShopError> {
         var result: Result<Void, ShopError> = .failure(.alreadyOwned)
-        SharedStore.mutate { result = buy(item, state: &$0, isPro: isPro) }
+        guard SharedStore.mutate({ result = buy(item, state: &$0, isPro: isPro) }) != nil else {
+            return .failure(.storageUnavailable)
+        }
         WidgetCenter.shared.reloadAllTimelines()
         return result
     }
@@ -126,7 +128,7 @@ enum ShopEngine {
     @discardableResult
     static func equip(_ item: ShopItem, isPro: Bool) -> Bool {
         var ok = false
-        SharedStore.mutate { ok = equip(item, state: &$0, isPro: isPro) }
+        guard SharedStore.mutate({ ok = equip(item, state: &$0, isPro: isPro) }) != nil else { return false }
         WidgetCenter.shared.reloadAllTimelines()
         return ok
     }

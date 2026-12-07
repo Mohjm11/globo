@@ -1,5 +1,5 @@
 PRIVACY POLICY
-Version 2026-12-07.1   |   Effective: December 7, 2026
+Version 2026-12-07.2   |   Effective: December 7, 2026
 
 1. THE SHORT VERSION
 
@@ -35,10 +35,10 @@ Payments are processed entirely by Apple. We never see your card or payment deta
 If you host or join a shared blob, the following is stored on our cloud service (hosted by Supabase) and is linked to your sign-in ID:
 - the link between Host and Guest (their account identifiers) and its status;
 - the invite code and its expiry;
-- the shared blob's name, outfit, colors and language, plus coins earned and answers submitted for that link, its streak and last-answered time. Solo activity stays on the device;
+- the shared blob's name, outfit, colors and language, plus coins earned and answers submitted for that link, grouped by installation, its streak and last-answered time. Solo activity stays on the device;
 - the time and type of the last preset nudge;
 - the Host's verified Pro status and expiry date, used to control access;
-- if you allow notifications, a push-notification device token so a friend's nudge can reach you;
+- if you allow notifications, a push-notification device token and its delivery environment so a friend's nudge can reach you;
 - technical records such as timestamps of invite-code attempts, which enforce a ten-minute rate limit.
 The Host can see the shared blob and link. A Guest sees limited status while a request is pending, and can fetch the shared blob once approved and the link is active.
 

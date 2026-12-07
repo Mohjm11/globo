@@ -72,10 +72,10 @@ Co-Parenting uses Supabase for shared state and authorization. SQL enforces acce
 - Tables: `co_parent_links`, `shared_blobs`, `redeem_attempts`, `device_tokens`, `apple_tokens` (service role only), `profiles`.
 - Row-level security: participants can only **read** their own link and shared blob. Nobody can write tables directly.
 - Invite codes: 6 digits, 30-minute expiry, single use, 5 guesses per 10 minutes per user, **host approval required**.
-- One open link per host (partial unique index) = the single Friend Pass slot. 7-day cooldown after a guest leaves.
+- One open membership across both roles, including pending requests and invites. 7-day cooldown after a guest leaves.
 - No search, no profiles, no chat. Only 4 preset nudges, 1 per 4 hours (push via the `nudge` edge function + APNs).
 - Both people must be signed in (Sign in with Apple or Google, exchanged for a Supabase session) and age-eligible.
-- Shared-link counters merge via `merge_link_activity`. Each user can only write their own key and values only grow. Solo activity is excluded.
+- Shared-link counters merge by installation via `merge_link_activity`. PostgreSQL assigns activity times and appearance order. Solo activity is excluded.
 - A second blob slot exists locally for Pro (`SharedState.second`), and the shared blob lives in `SharedState.together`.
 
 ### Tables (summary)
@@ -101,7 +101,7 @@ no guest: invite valid ? invitePending : inviteExpired
 guest set, not approved                           → awaitingApproval
 proRevokedAt (refund)                             → frozen immediately
 lifetime, or now < hostProValidUntil              → active
-now ≤ validUntil + 7 days                         → graceReadOnly
+now < validUntil + 7 days                         → graceReadOnly
 else                                              → frozen (until 180 days, then ended)
 ```
 Renewing Pro moves `hostProValidUntil` forward, so the link returns to `active` automatically.
@@ -123,7 +123,7 @@ The Host's own solo blob and progress are always free and always theirs.
 - The server derives host access from verified Apple transactions and checks it in the invite transaction.
   Active and approved guests can fetch shared blob state. Other unended guests see a minimal status response.
 - Removed and departed guests lose both cloud reads and cloud status. The app offers a solo copy from its local cache.
-- Postgres enforces the cooldown and one open host slot and guest membership. Failed guesses are recorded
+- Postgres reserves one open membership across both roles and durably ends expired links. Failed guesses are recorded
   under a per-caller lock and remain in the rate-limit window.
 
 ## 4. Local erase and account deletion

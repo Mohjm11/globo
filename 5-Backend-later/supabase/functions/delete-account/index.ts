@@ -1,5 +1,5 @@
-import { createClient, type User } from "https://esm.sh/@supabase/supabase-js@2";
-import * as jose from "https://deno.land/x/jose@v5.2.0/index.ts";
+import { createClient, type User } from "npm:@supabase/supabase-js@2.120.0";
+import * as jose from "npm:jose@5.2.0";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -66,15 +66,35 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
+  let appleRevoked = false;
   try {
-    const user = await requireUser(req);
     const body = await req.json().catch(() => null);
-    if (body?.user_id !== user.id) return json({ error: "account_mismatch" }, 403);
+    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+    if (!uuid.test(body?.user_id ?? "") || !uuid.test(body?.receipt_id ?? "")) {
+      return json({ error: "invalid_deletion_request" }, 400);
+    }
     const admin = adminClient();
+    const { data: receipt, error: receiptError } = await admin.from("account_deletion_receipts")
+      .select("target_id, completed_at").eq("id", body.receipt_id).maybeSingle();
+    checkError(receiptError, "Read deletion receipt");
+    if (receipt?.target_id !== undefined && receipt.target_id !== body.user_id) {
+      return json({ error: "account_mismatch" }, 403);
+    }
+    if (receipt?.completed_at) return json({ ok: true });
+    if (body.status_only === true) return json({ error: "deletion_unconfirmed" }, 404);
+    const user = await requireUser(req);
+    if (body.user_id !== user.id) return json({ error: "account_mismatch" }, 403);
+    if (!receipt) {
+      const { data: created, error } = await admin.rpc("prepare_account_deletion", {
+        p_receipt: body.receipt_id, p_target: user.id,
+      });
+      checkError(error, "Create deletion receipt");
+      if (!created) return json({ error: "account_deletion_retry" }, 409);
+    }
 
     const { data: appleToken, error: lookupError } = await admin
       .from("apple_tokens")
-      .select("refresh_token")
+      .select("refresh_token, revoked_at")
       .eq("user_id", user.id)
       .maybeSingle();
     checkError(lookupError, "Look up Apple refresh token");
@@ -86,7 +106,8 @@ Deno.serve(async (req) => {
       return json({ error: "apple_reauthorization_required" }, 409);
     }
 
-    if (appleToken?.refresh_token) {
+    appleRevoked = !!appleToken?.revoked_at;
+    if (appleToken?.refresh_token && !appleRevoked) {
       const clientId = requiredEnv("APPLE_CLIENT_ID");
       const response = await fetch("https://appleid.apple.com/auth/revoke", {
         method: "POST",
@@ -103,35 +124,16 @@ Deno.serve(async (req) => {
         console.error("Apple token revocation failed", response.status);
         return json({ error: "apple_revoke_failed" }, 502);
       }
+      appleRevoked = true;
+      const { data: checkpoint, error: checkpointError } = await admin.from("apple_tokens")
+        .update({ revoked_at: new Date().toISOString() })
+        .eq("user_id", user.id).eq("refresh_token", appleToken.refresh_token)
+        .select("user_id").maybeSingle();
+      checkError(checkpointError, "Checkpoint Apple revocation");
+      if (!checkpoint) return json({ error: "account_deletion_retry" }, 409);
     }
 
-    const { error: hostedLinksError } = await admin
-      .from("co_parent_links")
-      .delete()
-      .eq("host_id", user.id);
-    checkError(hostedLinksError, "Delete hosted co-parent links");
-
-    const { error: guestLinksError } = await admin
-      .from("co_parent_links")
-      .update({ guest_left_at: new Date().toISOString() })
-      .eq("guest_id", user.id)
-      .is("revoked_at", null)
-      .is("guest_left_at", null);
-    checkError(guestLinksError, "End active guest co-parent links");
-
-    const { error: deviceTokensError } = await admin
-      .from("device_tokens")
-      .delete()
-      .eq("user_id", user.id);
-    checkError(deviceTokensError, "Delete device tokens");
-
-    const { error: redeemAttemptsError } = await admin
-      .from("redeem_attempts")
-      .delete()
-      .eq("user_id", user.id);
-    checkError(redeemAttemptsError, "Delete redeem attempts");
-
-    // The Apple token row cascades with auth.users. Keep it available if auth deletion fails.
+    // The auth deletion triggers the guest scrub and FK cascades in one database transaction.
     const { error: deleteUserError } = await admin.auth.admin.deleteUser(user.id);
     checkError(deleteUserError, "Delete auth user");
 
@@ -139,6 +141,6 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof Response) return error;
     console.error("delete-account failed", error);
-    return json({ error: "account_deletion_failed" }, 500);
+    return json({ error: appleRevoked ? "apple_revoked_account_deletion_pending" : "account_deletion_retry" }, 503);
   }
 });

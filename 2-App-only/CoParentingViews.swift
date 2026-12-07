@@ -70,7 +70,7 @@ struct CoParentingHubView: View {
                         notConfiguredCard
                     } else if let link = coStore.link, let status = coStore.status {
                         linkContent(link, status)
-                    } else if state.together != nil {
+                    } else if state.together?.mode == .readOnly, state.together?.linkID == nil {
                         endedCard
                     } else {
                         hostCard

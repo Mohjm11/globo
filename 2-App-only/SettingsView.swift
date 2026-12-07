@@ -204,7 +204,14 @@ struct SettingsView: View {
                 reauthorizeApple = true
                 reauthorize = true
             } catch {
-                message = (error as? BackendError)?.errorDescription ?? "Account deletion couldn't be confirmed. Try again."
+                switch error as? BackendError {
+                case .server("apple_revoked_account_deletion_pending"):
+                    message = "Apple access was revoked. Account deletion is still pending. Try again to finish."
+                case .server("account_deletion_retry"):
+                    message = "Account deletion couldn't be confirmed. Try again to finish."
+                default:
+                    message = (error as? BackendError)?.errorDescription ?? "Account deletion couldn't be confirmed. Try again."
+                }
             }
         }
     }

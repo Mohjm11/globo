@@ -35,7 +35,8 @@ enum CoParentingError: Error, LocalizedError, Equatable {
             ("rate_limited", .rateLimited), ("invalid_code", .invalidCode), ("expired", .expired),
             ("already_claimed", .alreadyClaimed), ("is_host", .isHost), ("already_in_link", .alreadyInLink),
             ("host_pro_lapsed", .hostProLapsed), ("host_not_pro", .hostNotPro), ("slot_in_use", .slotInUse),
-            ("cooldown", .cooldown), ("not_active", .notActive), ("nudge_cooldown", .nudgeCooldown),
+            ("nudge_cooldown", .nudgeCooldown), ("cooldown", .cooldown), ("not_active", .notActive),
+            ("nudge_recorded_push_pending", .other("Your nudge was recorded. Tap the same nudge again to retry the notification.")),
             ("not_found", .notFound), ("not_signed_in", .notSignedIn),
         ]
         return table.first { m.contains($0.0) }?.1 ?? .other(m)
@@ -71,6 +72,8 @@ struct BlobRow: Decodable {
     let skinHex: Int64
     let language: String?
     let appearanceUpdatedAt: Date
+    let deviceCoins: Int?
+    let deviceAnswers: Int?
     let coinsByUser: [String: Int]
     let answeredByUser: [String: Int]
     let streak: Int
@@ -98,6 +101,9 @@ struct LinkRow: Decodable {
     let revokedAt: Date?
     let guestLeftAt: Date?
     let hostDeletedAt: Date?
+    let serverStatus: String?
+    let nextTransitionAt: Date?
+    let frozenSince: Date?
     let sharedBlobs: BlobRow?
 
     func domain() -> (CoParentLink, SharedBlobRecord?) {
@@ -116,6 +122,9 @@ struct LinkRow: Decodable {
         link.revokedAt = revokedAt
         link.guestLeftAt = guestLeftAt
         link.hostDeletedAt = hostDeletedAt
+        link.serverStatus = serverStatus
+        link.nextTransitionAt = nextTransitionAt
+        link.frozenSince = frozenSince
         return (link, sharedBlobs.map { $0.domain(blobID: blobId) })
     }
 }
@@ -123,6 +132,7 @@ struct LinkRow: Decodable {
 private struct GuestLinkRow: Decodable {
     let id: UUID
     let status: String
+    let nextTransitionAt: Date?
     let validUntil: Date?
     let lifetime: Bool?
     let frozenSince: Date?
@@ -140,6 +150,9 @@ private struct GuestLinkRow: Decodable {
         link.hostProValidUntil = validUntil
         link.hostProLifetime = lifetime ?? false
         link.proRevokedAt = frozenSince
+        link.serverStatus = status
+        link.nextTransitionAt = nextTransitionAt
+        link.frozenSince = frozenSince
         return (link, blobId.flatMap { sharedBlobs?.domain(blobID: $0) })
     }
 }
@@ -155,6 +168,8 @@ extension BlobRow {
                                  skinHex: UInt32(truncatingIfNeeded: skinHex),
                                  appearanceUpdatedAt: appearanceUpdatedAt)
         r.language = language.flatMap(AppLanguage.init(rawValue:)) ?? .french
+        r.deviceCoins = deviceCoins
+        r.deviceAnswers = deviceAnswers
         r.coinsByUser = coinsByUser
         r.answeredByUser = answeredByUser
         r.streak = streak
@@ -186,20 +201,10 @@ struct SupabaseCoParentingService: CoParentingService {
     private func id(_ u: UUID) -> String { u.uuidString.lowercased() }
 
     func currentLink() async throws -> (CoParentLink, SharedBlobRecord?)? {
-        let rows: [LinkRow] = try await api.get(
-            "/rest/v1/co_parent_links?select=*,shared_blobs(*)&order=created_at.desc&limit=5")
-        for row in rows {
-            let (link, blob) = row.domain()
-            switch CoParenting.status(of: link) {
-            case .ended, .inviteExpired: continue
-            default: return (link, blob)
-            }
-        }
+        let host: LinkRow? = try await api.rpc("current_host_link")
+        if let host { return host.domain() }
         let guest: GuestLinkRow? = try await api.rpc("current_guest_link")
-        guard let guest else { return nil }
-        let (link, blob) = guest.domain()
-        if case .ended = CoParenting.status(of: link) { return nil }
-        return (link, blob)
+        return guest?.domain()
     }
 
     func createInvite(blob: SharedBlobRecord) async throws -> CoParentLink {
@@ -224,20 +229,15 @@ struct SupabaseCoParentingService: CoParentingService {
 
     func merge(linkID: UUID, record: SharedBlobRecord, userID: String) async throws -> SharedBlobRecord {
         var payload: [String: Any] = [
-            "coins_by_user": [userID: record.coinsByUser[userID] ?? 0],
-            "answered_by_user": [userID: record.answeredByUser[userID] ?? 0],
-            "streak": record.streak,
+            "coins": record.coinsByUser[userID] ?? 0,
+            "answers": record.answeredByUser[userID] ?? 0,
         ]
-        if let d = record.lastActiveDay { payload["last_active_day"] = SupabaseDates.dayString(d) }
-        if let d = record.lastAnsweredAt { payload["last_answered_at"] = SupabaseDates.string(d) }
-        if record.appearanceUpdatedAt > .distantPast.addingTimeInterval(1) {   // only when changing the look
-            payload["appearance_updated_at"] = SupabaseDates.string(record.appearanceUpdatedAt)
-            payload["name"] = record.name
+        if record.appearanceUpdatedAt > .distantPast.addingTimeInterval(1) {
             payload["outfit"] = record.outfit.rawValue
-            payload["skin_hex"] = Int(record.skinHex)
-            payload["language"] = record.language.rawValue
         }
-        let row: BlobRow = try await api.rpc("merge_link_activity", ["p_link": id(linkID), "p_payload": payload])
+        let row: BlobRow = try await api.rpc("merge_link_activity", [
+            "p_link": id(linkID), "p_device": id(DeviceInstallation.id), "p_payload": payload,
+        ])
         return row.domain(blobID: record.blobID)
     }
 
@@ -264,6 +264,7 @@ final class CoParentingStore {
     @ObservationIgnored private let service: CoParentingService
     @ObservationIgnored private var myID = ""
     @ObservationIgnored private var identityGeneration = UUID()
+    @ObservationIgnored private var refreshRequest = UUID()
 
     func resetIdentity(_ account: AuthAccount?) {
         identityGeneration = UUID()
@@ -292,38 +293,44 @@ final class CoParentingStore {
     }
 
     var isAvailable: Bool { BackendConfig.isConfigured }
-    var status: LinkStatus? { link.map { CoParenting.status(of: $0) } }
+    var status: LinkStatus? { link.map { CoParenting.serverStatus(of: $0) } }
+
+    var nextBoundary: Date? { link?.nextTransitionAt }
 
     // MARK: Refresh + sync
 
     func refresh(account: AuthAccount?) async {
         guard isAvailable, let id = account?.cloudID, id.uuidString.lowercased() == myID else { return }
         let generation = identityGeneration
+        let request = UUID()
+        refreshRequest = request
         isBusy = true
-        defer { if generation == identityGeneration { isBusy = false } }
+        defer { if generation == identityGeneration && refreshRequest == request { isBusy = false } }
         await SupabaseClient.$expectedUserID.withValue(id) {
             do {
                 let current = try await service.currentLink()
-                guard isCurrent(generation) else { return }
+                guard refreshRequest == request, isCurrent(generation) else { return }
                 link = current?.0
                 blob = current?.1
                 role = link.map { $0.hostUserID == myID ? .host : .guest }
                 if let link, let blob, status == .active {
                     let local = Self.localRecord(base: blob, linkID: link.id, myID: myID, state: SharedStore.load())
                     let merged = try await service.merge(linkID: link.id, record: local, userID: myID)
-                    guard isCurrent(generation), self.link?.id == link.id else { return }
+                    guard refreshRequest == request, isCurrent(generation), self.link?.id == link.id else { return }
                     self.blob = merged
                 }
-                if isCurrent(generation) { applyTogether() }
+                if refreshRequest == request, isCurrent(generation) { applyTogether() }
             } catch {
-                if isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
+                if refreshRequest == request, isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
             }
         }
     }
 
     nonisolated static func localRecord(base: SharedBlobRecord, linkID: UUID, myID: String, state: SharedState) -> SharedBlobRecord {
         var r = base
-        if let t = state.together, t.linkID == linkID, t.cloudOwnerID == myID {
+        r.coinsByUser.removeAll()
+        r.answeredByUser.removeAll()
+        if let t = state.together, t.linkID == linkID, t.cloudOwnerID == myID, t.answerGeneration != nil {
             r.coinsByUser[myID] = t.linkCoins
             r.answeredByUser[myID] = t.linkAnswers
             r.streak = max(r.streak, t.streak)
@@ -347,7 +354,7 @@ final class CoParentingStore {
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
-        let status = CoParenting.status(of: link)
+        let status = CoParenting.serverStatus(of: link)
         let isHost = role == .host
         let mode: TogetherMode
         var note: String?
@@ -362,22 +369,35 @@ final class CoParentingStore {
             mode = .frozen
             note = isHost ? "Frozen. Renew Blobo Pro to unfreeze." : "Frozen until your friend renews Blobo Pro."
         default:
-            return   // invite pending / awaiting approval: nothing to play yet
+            // A previous membership may have ended on another device.
+            SharedStore.mutate { state in
+                if state.together?.linkID != link.id { state.together = nil }
+            }
+            WidgetCenter.shared.reloadAllTimelines()
+            return
         }
 
         SharedStore.mutate { s in
-            guard blob != nil || s.together?.linkID == link.id else { return }
-            var t = s.together?.linkID == link.id ? (s.together ?? TogetherState()) : TogetherState()
+            if s.together?.linkID != link.id { s.together = nil }
+            guard blob != nil || s.together != nil else { return }
+            var t = s.together ?? TogetherState()
+            if t.answerGeneration == nil {
+                t.answerGeneration = UUID()
+                t.linkCoins = nil
+                t.linkAnswers = nil
+            }
             t.linkID = link.id
+            t.accessUntil = mode == .active
+                ? (link.hostProLifetime ? .distantFuture : link.nextTransitionAt) : nil
             t.cloudOwnerID = myID
             if let blob {
-                t.linkCoins = max(t.linkCoins ?? 0, blob.coinsByUser[myID] ?? 0)
-                t.linkAnswers = max(t.linkAnswers ?? 0, blob.answeredByUser[myID] ?? 0)
+                t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)
+                t.linkAnswers = max(t.linkAnswers ?? 0, blob.deviceAnswers ?? 0)
                 t.language = blob.language
                 t.name = blob.name
                 t.outfit = blob.outfit
                 t.skinHex = blob.skinHex
-                t.streak = max(blob.streak, t.streak)
+                t.streak = blob.streak
                 t.lastActiveDay = blob.lastActiveDay ?? t.lastActiveDay
                 t.lastAnsweredAt = [t.lastAnsweredAt, blob.lastAnsweredAt].compactMap { $0 }.max()
                 if let kind = blob.lastNudgeKind, let at = blob.lastNudgeAt, blob.lastNudgeBy != myID,
@@ -476,6 +496,8 @@ final class CoParentingStore {
         guard let link, var record = blob else { return }
         record.outfit = outfit
         record.appearanceUpdatedAt = .now
+        record.coinsByUser.removeAll()
+        record.answeredByUser.removeAll()
         await run { generation in
             let merged = try await service.merge(linkID: link.id, record: record, userID: myID)
             guard isCurrent(generation), self.link?.id == link.id else { return }
@@ -494,7 +516,10 @@ final class CoParentingStore {
             t.linkAnswers = nil
             t.mode = .detachedSolo
             t.note = nil
-            s.together = t
+            t.accessUntil = nil
+            t.answerGeneration = UUID()
+            s.keptCopy = t
+            s.together = nil
         }
         WidgetCenter.shared.reloadAllTimelines()
     }

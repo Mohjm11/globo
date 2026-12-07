@@ -77,6 +77,9 @@ struct PaywallView: View {
         .foregroundStyle(Theme.Palette.espresso)
         .sheet(item: $legal) { PolicyView(kind: $0) }
         .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
+        .onChange(of: manageSubscriptions) { _, showing in
+            if !showing { Task { await store.refreshEntitlements() } }
+        }
         .alert("Blobo Pro", isPresented: Binding(get: { message != nil },
                                                 set: { if !$0 { message = nil } })) {
             Button("OK") {}
@@ -143,6 +146,12 @@ struct PaywallView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
+        .onChange(of: store.products.map(\.id), initial: true) { _, ids in
+            if !ids.contains(selected.rawValue),
+               let first = ids.first.flatMap(ProProduct.init(rawValue:)) {
+                selected = first
+            }
+        }
     }
 
     private func perk(_ symbol: String, _ text: String, highlight: Bool = false) -> some View {
@@ -180,7 +189,7 @@ struct PaywallView: View {
 
     private func planCard(_ kind: ProProduct, _ product: Product) -> some View {
         let isSelected = selected == kind
-        let trial = (kind == .annual && store.annualTrialEligible) ? store.trialLength(product) : nil
+        let trial = store.trialLength(product)
         return Button {
             selected = kind
             Haptics.squish()
@@ -190,7 +199,7 @@ struct PaywallView: View {
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(kind.title).font(Theme.Typography.bubble)
+                        Text(product.displayName).font(Theme.Typography.bubble)
                         if kind == .annual {
                             badge("Best Value", fill: Theme.Palette.honey)
                             if let pct = store.annualSavingsPercent {
@@ -231,26 +240,15 @@ struct PaywallView: View {
 
     private var ctaTitle: String {
         guard let p = store.product(selected) else { return "Continue" }
-        switch selected {
-        case .annual:
-            if store.annualTrialEligible, let t = store.trialLength(p) { return "Start \(t) free trial" }
-            return "Subscribe"
-        case .monthly: return "Subscribe"
-        case .lifetime: return "Unlock forever"
-        }
+        if let trial = store.trialLength(p) { return "Start \(trial) free trial" }
+        return p.subscription != nil ? "Subscribe" : "Unlock forever"
     }
 
     private var ctaSubline: String? {
         guard let p = store.product(selected) else { return nil }
-        switch selected {
-        case .annual:
-            if store.annualTrialEligible, store.trialLength(p) != nil {
-                return "Then \(p.displayPrice)/year. Cancel anytime."
-            }
-            return "\(p.displayPrice)/year. Cancel anytime."
-        case .monthly: return "\(p.displayPrice)/month. Cancel anytime."
-        case .lifetime: return "\(p.displayPrice) one time. No renewals."
-        }
+        guard let period = store.periodLabel(p) else { return "\(p.displayPrice) one time. No renewals." }
+        let intro = (store.trialLength(p) != nil) ? "Then " : ""
+        return "\(intro)\(p.displayPrice) per \(period). Cancel anytime."
     }
 
     private var cta: some View {
@@ -286,7 +284,13 @@ struct PaywallView: View {
     private var proActiveCard: some View {
         VStack(spacing: 12) {
             if let end = store.expirationDate {
-                Text("Renews or ends \(end.formatted(date: .abbreviated, time: .omitted))")
+                let date = end.formatted(date: .abbreviated, time: .omitted)
+                let label = switch store.willAutoRenew {
+                case true?: "Scheduled to renew on \(date)"
+                case false?: "Expires on \(date)"
+                case nil: "Current period ends on \(date)"
+                }
+                Text(label)
                     .font(Theme.Typography.caption)
             } else {
                 Text("Lifetime access").font(Theme.Typography.caption)
@@ -332,14 +336,14 @@ struct PaywallView: View {
         if selected == .lifetime {
             return "Blobo Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
         }
-        let period = selected == .annual ? "year" : "month"
-        let trial = (selected == .annual && store.annualTrialEligible) ? store.trialLength(p) : nil
+        guard let period = store.periodLabel(p) else { return "See the App Store purchase sheet for billing terms." }
+        let trial = store.trialLength(p)
         let opening = trial.map {
             "Your \($0) free trial starts today. When it ends you'll be charged \(p.displayPrice) per \(period)."
         } ?? "You'll be charged \(p.displayPrice) per \(period)."
         return opening
             + " Payment is charged to your Apple ID account at confirmation of purchase (or when the trial ends)."
-            + " The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period."
+            + " The subscription renews automatically at the applicable price unless you cancel at least 24 hours before the end of the current period."
             + " Your account is charged for renewal within 24 hours before the period ends."
             + " Manage or cancel anytime in Settings > your name > Subscriptions."
             + " Any unused part of a free trial is forfeited when you buy a subscription."

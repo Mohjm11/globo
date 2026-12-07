@@ -69,6 +69,7 @@ struct SharedState: Codable {
 
     // Shared "Together" blob (Co-Parenting). Separate from the personal blob above.
     var together: TogetherState?
+    var keptCopy: TogetherState?
     // Pro: a second blob in another language (a TogetherState used as a solo slot).
     var second: TogetherState?
 
@@ -84,43 +85,48 @@ struct SharedState: Codable {
         case totalAnswered, totalCorrect, coins, streak, lastActiveDay, lastAnsweredAt
         case unlockedItems, roomTheme, lastReviveAt, practiceCoinsDay, practiceCoinsToday
         case askIntervalMinutes, activeStartHour, activeEndHour
-        case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second
+        case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second, keptCopy
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
-            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) throws -> T {
+            (try c.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
-        language = try? c.decodeIfPresent(AppLanguage.self, forKey: .language)
-        outfit = v(.outfit, .none)
-        skinHex = v(.skinHex, 0xF7E5A3)
-        blobName = v(.blobName, "Mochi")
-        createdAt = v(.createdAt, Date())
-        cards = v(.cards, [:])
-        answeredSlotID = try? c.decodeIfPresent(String.self, forKey: .answeredSlotID)
-        feedback = try? c.decodeIfPresent(Feedback.self, forKey: .feedback)
-        totalAnswered = v(.totalAnswered, 0)
-        totalCorrect = v(.totalCorrect, 0)
-        coins = v(.coins, 0)
-        streak = v(.streak, 0)
-        lastActiveDay = try? c.decodeIfPresent(Date.self, forKey: .lastActiveDay)
-        lastAnsweredAt = try? c.decodeIfPresent(Date.self, forKey: .lastAnsweredAt)
-        unlockedItems = v(.unlockedItems, [])
-        roomTheme = v(.roomTheme, .cozy)
-        lastReviveAt = try? c.decodeIfPresent(Date.self, forKey: .lastReviveAt)
-        practiceCoinsDay = try? c.decodeIfPresent(Date.self, forKey: .practiceCoinsDay)
-        practiceCoinsToday = v(.practiceCoinsToday, 0)
-        lifetimeCoins = v(.lifetimeCoins, 0)
-        lastWordID = try? c.decodeIfPresent(String.self, forKey: .lastWordID)
-        prop = v(.prop, .none)
-        speedFeedDay = try? c.decodeIfPresent(Date.self, forKey: .speedFeedDay)
-        speedFeedPlaysToday = v(.speedFeedPlaysToday, 0)
-        together = try? c.decodeIfPresent(TogetherState.self, forKey: .together)
-        second = try? c.decodeIfPresent(TogetherState.self, forKey: .second)
-        askIntervalMinutes = v(.askIntervalMinutes, 60)
-        activeStartHour = v(.activeStartHour, 7)
-        activeEndHour = v(.activeEndHour, 22)
+        language = try c.decodeIfPresent(AppLanguage.self, forKey: .language)
+        outfit = try v(.outfit, .none)
+        skinHex = try v(.skinHex, 0xF7E5A3)
+        blobName = try v(.blobName, "Mochi")
+        createdAt = try v(.createdAt, Date())
+        cards = try v(.cards, [:])
+        answeredSlotID = try c.decodeIfPresent(String.self, forKey: .answeredSlotID)
+        feedback = try c.decodeIfPresent(Feedback.self, forKey: .feedback)
+        totalAnswered = try v(.totalAnswered, 0)
+        totalCorrect = try v(.totalCorrect, 0)
+        coins = try v(.coins, 0)
+        streak = try v(.streak, 0)
+        lastActiveDay = try c.decodeIfPresent(Date.self, forKey: .lastActiveDay)
+        lastAnsweredAt = try c.decodeIfPresent(Date.self, forKey: .lastAnsweredAt)
+        unlockedItems = try v(.unlockedItems, [])
+        roomTheme = try v(.roomTheme, .cozy)
+        lastReviveAt = try c.decodeIfPresent(Date.self, forKey: .lastReviveAt)
+        practiceCoinsDay = try c.decodeIfPresent(Date.self, forKey: .practiceCoinsDay)
+        practiceCoinsToday = try v(.practiceCoinsToday, 0)
+        lifetimeCoins = try v(.lifetimeCoins, 0)
+        lastWordID = try c.decodeIfPresent(String.self, forKey: .lastWordID)
+        prop = try v(.prop, .none)
+        speedFeedDay = try c.decodeIfPresent(Date.self, forKey: .speedFeedDay)
+        speedFeedPlaysToday = try v(.speedFeedPlaysToday, 0)
+        together = try c.decodeIfPresent(TogetherState.self, forKey: .together)
+        keptCopy = try c.decodeIfPresent(TogetherState.self, forKey: .keptCopy)
+        if together?.mode == .detachedSolo {
+            keptCopy = keptCopy ?? together
+            together = nil
+        }
+        second = try c.decodeIfPresent(TogetherState.self, forKey: .second)
+        askIntervalMinutes = try v(.askIntervalMinutes, 60)
+        activeStartHour = try v(.activeStartHour, 7)
+        activeEndHour = try v(.activeEndHour, 22)
     }
 
     /// The Together / second-blob slots share one shape. `.mine` has no slot state.
@@ -129,6 +135,7 @@ struct SharedState: Codable {
         case .mine: return nil
         case .together: return together
         case .second: return second
+        case .keptCopy: return keptCopy
         }
     }
 
@@ -137,6 +144,7 @@ struct SharedState: Codable {
         case .mine: break
         case .together: together = value
         case .second: second = value
+        case .keptCopy: keptCopy = value
         }
     }
 
@@ -179,6 +187,8 @@ enum TogetherMode: String, Codable {
 /// The shared blob as seen on THIS device (written by the Co-Parenting sync, played by the widget).
 struct TogetherState: Codable, Equatable {
     var linkID: UUID?
+    var accessUntil: Date?
+    var answerGeneration: UUID?
     var cloudOwnerID: String?
     var linkCoins: Int?
     var linkAnswers: Int?
@@ -197,7 +207,14 @@ struct TogetherState: Codable, Equatable {
     var partnerNudgeKind: String?
     var partnerNudgeAt: Date?
 
-    var isPlayable: Bool { mode == .active || mode == .detachedSolo }
+    var isPlayable: Bool { isPlayable(at: .now) }
+
+    func isPlayable(at date: Date) -> Bool {
+        if mode == .detachedSolo { return true }
+        guard mode == .active else { return false }
+        if linkID != nil { return accessUntil.map { date < $0 } ?? false }
+        return true
+    }
 }
 
 enum SharedStore {
@@ -211,7 +228,17 @@ enum SharedStore {
             .appendingPathComponent("sharedState.json")
     }
 
-    static var isPro: Bool { defaults.bool(forKey: SharedConfig.proCacheKey) }
+    static var proExpiresAt: Date? { defaults.object(forKey: "proExpiresAt") as? Date }
+    static var isPro: Bool { isPro(at: .now) }
+
+    static func isPro(at date: Date) -> Bool {
+        defaults.bool(forKey: SharedConfig.proCacheKey) && (proExpiresAt.map { date < $0 } ?? false)
+    }
+
+    static func cachePro(until: Date?) {
+        defaults.set(until, forKey: "proExpiresAt")
+        defaults.set(until != nil, forKey: SharedConfig.proCacheKey)
+    }
 
     private static func decode(_ data: Data?) -> SharedState? {
         guard let data else { return nil }
@@ -224,41 +251,80 @@ enum SharedStore {
         return try? enc.encode(state)
     }
 
-    static func load() -> SharedState {
-        guard let url = fileURL else {
-            return decode(defaults.data(forKey: legacyKey)) ?? SharedState()
-        }
-        var result: SharedState?
-        var error: NSError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
-            result = decode(try? Data(contentsOf: readURL))
-        }
-        return result ?? decode(defaults.data(forKey: legacyKey)) ?? SharedState()   // migrate old key
+    private enum ReadResult {
+        case missing, unavailable, value(SharedState)
     }
 
-    /// Atomic read-modify-write across processes (app + widget intents).
-    @discardableResult
-    static func mutate(_ body: (inout SharedState) -> Void) -> SharedState {
-        guard let url = fileURL else {   // previews / missing App Group
-            var s = decode(defaults.data(forKey: legacyKey)) ?? SharedState()
-            body(&s)
-            if let data = encode(s) { defaults.set(data, forKey: legacyKey) }
-            return s
+    private static func read(_ url: URL) -> ReadResult {
+        do {
+            guard let state = decode(try Data(contentsOf: url)) else { return .unavailable }
+            return .value(state)
+        } catch let error as NSError {
+            return error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
+                ? .missing : .unavailable
         }
-        var out = SharedState()
+    }
+
+    private static func readLegacy() -> ReadResult {
+        guard let value = defaults.object(forKey: legacyKey) else { return .missing }
+        return decode(value as? Data).map(ReadResult.value) ?? .unavailable
+    }
+
+    private static func readableState(_ result: ReadResult) -> SharedState? {
+        switch result {
+        case .value(let state): return state
+        case .missing: return SharedState()
+        case .unavailable: return nil
+        }
+    }
+
+    static func load() -> SharedState {
+        guard let url = fileURL else { return readableState(readLegacy()) ?? SharedState() }
+        var state: SharedState?
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
+            switch read(readURL) {
+            case .missing: state = readableState(readLegacy())
+            case let result: state = readableState(result)
+            }
+        }
+        return state ?? SharedState()
+    }
+
+    /// Atomic read-modify-write across the app and widget. Never replace unreadable progress.
+    @discardableResult
+    static func mutate(_ body: (inout SharedState) -> Void) -> SharedState? {
+        guard let url = fileURL else {
+            guard var state = readableState(readLegacy()) else { return nil }
+            body(&state)
+            guard let data = encode(state) else { return nil }
+            defaults.set(data, forKey: legacyKey)
+            return state
+        }
+        var out: SharedState?
         var error: NSError?
         NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &error) { writeURL in
-            var s = decode(try? Data(contentsOf: writeURL))
-                ?? decode(defaults.data(forKey: legacyKey))
-                ?? SharedState()
-            body(&s)
-            out = s
-            if let data = encode(s) { try? data.write(to: writeURL, options: .atomic) }
+            let result = read(writeURL)
+            let state: SharedState?
+            switch result {
+            case .missing: state = readableState(readLegacy())
+            default: state = readableState(result)
+            }
+            guard var state else { return }
+            body(&state)
+            if let data = encode(state) {
+                do {
+                    try data.write(to: writeURL, options: .atomic)
+                    defaults.removeObject(forKey: legacyKey)
+                    out = state
+                } catch {
+                    // Preserve the previous file; a later write can retry.
+                }
+            }
         }
         return out
     }
 
-    /// Called by the app when onboarding finishes.
     static func syncProfile(_ profile: BlobProfile) {
         mutate {
             $0.language = profile.language
