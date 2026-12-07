@@ -8,7 +8,7 @@ Version 2026-12-07.3   |   Effective: December 7, 2026
 - Signing in is optional for free solo play. The cloud account stores identifiers and any profile information supplied by the sign-in provider.
 - Co-Parenting and account-bound Pro use our cloud service. Co-Parenting is for users who pass the age check.
 - If you are under the minimum age, the App runs local-only: no accounts, no cloud, no Co-Parenting.
-- You can delete your Blobo account in Settings. See section 7 for records we retain to verify purchases and prevent abuse.
+- You can delete your Blobo account in Settings. See section 8 for records we retain to verify purchases and prevent abuse.
 
 2. WHO WE ARE
 
