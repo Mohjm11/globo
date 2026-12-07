@@ -1,15 +1,13 @@
 // App Store Server Notifications V2. Apple authenticates via signedPayload.
-import { cors, json } from "../_shared/common.ts";
+import { serveJSON, json } from "../_shared/common.ts";
 import {
   appStore, isInvalidPayload, normalize, notificationId, record, signedField,
 } from "../_shared/app-store.ts";
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+Deno.serve(serveJSON(65_536, async (_req, body) => {
 
   try {
-    const signed = await signedField(req, "signedPayload");
+    const signed = signedField(body, "signedPayload");
     const store = appStore();
     const note = await store.verifier.verifyAndDecodeNotification(signed);
     const id = notificationId(note.notificationUUID);
@@ -20,7 +18,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, result });
   } catch (error) {
     if (isInvalidPayload(error)) return json({ error: "invalid_apple_payload" }, 400);
-    console.error("App Store notification processing failed", error instanceof Error ? error.message : "unknown error");
+    console.error("App Store notification processing failed");
     return json({ error: "notification_unavailable" }, 503);
   }
-});
+}));

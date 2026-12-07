@@ -55,10 +55,11 @@ export const isInvalidPayload = (error: unknown) =>
   error instanceof InvalidApplePayload ||
   (error instanceof VerificationException && error.status !== VerificationStatus.RETRYABLE_VERIFICATION_FAILURE);
 
-export async function signedField(req: Request, key: string): Promise<string> {
-  const body = await req.json().catch(() => null);
-  const value = body?.[key];
-  if (typeof value !== "string" || !value || value.length > 48_000) throw new InvalidApplePayload();
+export function signedField(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value !== "string" || value.length > 48_000 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) {
+    throw new InvalidApplePayload();
+  }
   return value;
 }
 

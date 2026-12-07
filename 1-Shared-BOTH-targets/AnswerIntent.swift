@@ -26,7 +26,7 @@ enum ProProduct: String, CaseIterable {
 
 /// The app publishes server-confirmed lineages in the shared Keychain. Each
 /// process also verifies the current StoreKit transaction before granting Pro.
-struct LocalPurchaseAccess: Codable {
+struct LocalPurchaseAccess: Codable, Equatable {
     struct Coverage: Codable, Equatable {
         let environment: String
         let originalTransactionId: String
@@ -68,7 +68,7 @@ struct LocalPurchaseAccess: Codable {
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
+              let data = result as? Data, data.count <= 16 * 1024 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 
@@ -90,14 +90,16 @@ struct LocalPurchaseAccess: Codable {
 
 enum WidgetPurchaseAccess {
     static func validUntil() async -> Date? {
-        var transactions: [Transaction] = []
-        for await result in Transaction.currentEntitlements {
-            if case .verified(let transaction) = result { transactions.append(transaction) }
-        }
-        // Read the session snapshot after the async StoreKit scan so a sign-out
-        // during that scan cannot return coverage from the previous account.
+        // Keep only the best expiry for a stable account snapshot. A sign-out or
+        // coverage change during StoreKit enumeration invalidates the result.
         guard let access = LocalPurchaseAccess.read() else { return nil }
-        return transactions.compactMap { access.validUntil(for: $0) }.max()
+        var best: Date?
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let transaction) = result, let end = access.validUntil(for: transaction) {
+                best = max(best ?? end, end)
+            }
+        }
+        return LocalPurchaseAccess.read() == access ? best : nil
     }
 }
 
@@ -161,10 +163,10 @@ enum AnswerEngine {
             let cardID = question.cardID
             let isCorrect = choice == question.correctIndex
             if slot != .mine {
-                guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID != slotID else { return }
+                guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID.map({ $0 < slotID }) ?? true else { return }
                 if slot == .second && !isPro { return }
             } else {
-                guard s.answeredSlotID != slotID else { return }   // ignore double taps
+                guard s.answeredSlotID.map({ $0 < slotID }) ?? true else { return }   // ignore double taps
             }
 
             var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)
@@ -173,8 +175,8 @@ enum AnswerEngine {
 
             let earned = isCorrect ? baseCoins * (isPro ? 2 : 1) : 0
             s.earn(earned)
-            s.totalAnswered += 1
-            if isCorrect { s.totalCorrect += 1 }
+            s.totalAnswered = SharedState.add(1, to: s.totalAnswered)
+            if isCorrect { s.totalCorrect = SharedState.add(1, to: s.totalCorrect) }
             s.recordActivity(at: now, isPro: isPro)
             s.lastWordID = cardID
 
@@ -184,8 +186,8 @@ enum AnswerEngine {
                                     prompt: entry?.text ?? "", meaning: entry?.meaning ?? "")
             if slot != .mine, var t = s.slotState(slot) {
                 if slot == .together, t.linkID != nil, t.cloudOwnerID != nil {
-                    t.linkCoins = (t.linkCoins ?? 0) + earned
-                    t.linkAnswers = (t.linkAnswers ?? 0) + 1
+                    t.linkCoins = SharedState.add(earned, to: t.linkCoins ?? 0)
+                    t.linkAnswers = SharedState.add(1, to: t.linkAnswers ?? 0)
                 }
                 t.answeredSlotID = slotID
                 t.lastAnsweredAt = now
@@ -246,12 +248,12 @@ extension AnswerEngine {
     static func submitPractice(cardID: String, isCorrect: Bool, isPro: Bool, awardCoins: Bool = true,
                                now: Date = .now, calendar: Calendar = .current) -> Int {
         var earned = 0
-        SharedStore.mutate { s in
+        guard SharedStore.mutate({ s in
             var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)
             SM2.review(&card, correct: isCorrect, now: now)
             s.cards[cardID] = card
-            s.totalAnswered += 1
-            if isCorrect { s.totalCorrect += 1 }
+            s.totalAnswered = SharedState.add(1, to: s.totalAnswered)
+            if isCorrect { s.totalCorrect = SharedState.add(1, to: s.totalCorrect) }
             s.recordActivity(at: now, isPro: isPro)
             s.lastAnsweredAt = now
             s.lastWordID = cardID
@@ -266,8 +268,8 @@ extension AnswerEngine {
                 earned = practiceCoinsPerCorrect * (isPro ? 2 : 1)
                 s.earn(earned)
             }
-        }
-        WidgetCenter.shared.reloadAllTimelines()
+        }) != nil else { return 0 }
+        WidgetRefresh.request()
         return earned
     }
 }

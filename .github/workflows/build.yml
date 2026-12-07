@@ -22,7 +22,36 @@ jobs:
         with:
           deno-version: v2.x
       - name: Check Edge Function syntax and types
-        run: deno check 5-Backend-later/supabase/functions/*/index.ts
+        run: deno check --no-lock 5-Backend-later/supabase/functions/*/index.ts
+      - name: Test Edge Function request validation
+        run: deno test --no-lock 5-Backend-later/supabase/functions/_shared/common_test.ts
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:fixture@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply schema twice and test retries and concurrent requests
+        run: |
+          psql -X "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -v test_connection="$TEST_DATABASE_URL" \
+            -f 5-Backend-later/tests/auth-fixture.sql \
+            -f 5-Backend-later/schema.sql -f 5-Backend-later/schema.sql \
+            -f 5-Backend-later/tests/backend-security.sql \
+            -f 5-Backend-later/tests/link-lifecycle.sql \
+            -f 5-Backend-later/tests/concurrency.sql
 
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
@@ -69,6 +98,11 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$APP/Info.plist"
           cmp 2-App-only/Resources/terms.txt "$APP/terms.txt"
           cmp 2-App-only/Resources/privacy.txt "$APP/privacy.txt"
+          WIDGET="$APP/PlugIns/GloboWidget.appex"
+          test -z "$(find "$APP" -type f \( -iname '*.p8' -o -iname '*.pem' -o -name '.env' \) -print)"
+          test -z "$(find "$WIDGET" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) -print)"
+          find "$WIDGET" -name 'vocab_*.json' -size +256k -print > oversized-widget-vocab.txt
+          test ! -s oversized-widget-vocab.txt
 
       - name: Run unit tests
         id: tests

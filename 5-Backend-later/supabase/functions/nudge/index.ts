@@ -1,5 +1,5 @@
 // A database outbox commits the nudge and its delivery targets together.
-import { adminClient, cors, json, jose, requireUser, userClient } from "../_shared/common.ts";
+import { adminClient, serveJSON, isUUID, json, jose, requireUser, userClient } from "../_shared/common.ts";
 
 const messages = new Map([
   ["missesYou", "Your blob misses you!"],
@@ -81,24 +81,26 @@ async function drain() {
   return json({ pending }, pending ? 503 : 200);
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+Deno.serve(serveJSON(2_048, async (req, body) => {
   let recorded = false;
   try {
     const scheduler = Deno.env.get("NUDGE_WORKER_SECRET");
     if (scheduler && req.headers.get("x-nudge-worker-secret") === scheduler) return await drain();
     const user = await requireUser(req);
-    const body = await req.json().catch(() => null);
-    const message = messages.get(body?.kind);
-    if (!message || typeof body?.link_id !== "string") return json({ error: "bad_kind" }, 400);
+    if (typeof body.kind !== "string" || !messages.has(body.kind)) return json({ error: "bad_kind" }, 400);
+    if (!isUUID(body.link_id)) return json({ error: "invalid_link" }, 400);
+
+    if (body.request_id !== undefined && !isUUID(body.request_id)) {
+      return json({ error: "invalid_nudge_request" }, 400);
+    }
 
     const { data: event, error: insertError } = await userClient(req).rpc("send_nudge", {
-      p_link: body.link_id, p_kind: body.kind,
+      p_link: body.link_id, p_kind: body.kind, p_request: body.request_id ?? null,
     });
     if (insertError) {
       if (insertError.message === "nudge_cooldown") return json({ error: "nudge_cooldown" }, 429);
-      if (insertError.code === "P0001") return json({ error: insertError.message }, 400);
+      if (insertError.message === "not_found") return json({ error: "not_found" }, 404);
+      if (insertError.message === "not_active") return json({ error: "not_active" }, 409);
       throw insertError;
     }
     recorded = true;
@@ -110,4 +112,4 @@ Deno.serve(async (req) => {
     console.error("Nudge processing failed");
     return json({ error: recorded ? "nudge_recorded_push_pending" : "nudge_unavailable" }, 503);
   }
-});
+}));

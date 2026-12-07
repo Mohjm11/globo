@@ -3,6 +3,7 @@
 
 import SwiftUI
 import AuthenticationServices
+import CryptoKit
 #if canImport(GoogleSignIn)
 import GoogleSignIn
 #endif
@@ -53,7 +54,8 @@ enum AuthService {
 
     @MainActor
     static func completeSignIn(provider: AuthProvider, providerUserID: String,
-                               idToken: String?, authCode: String?, target: AuthAccount? = nil) async throws -> AuthAccount {
+                               idToken: String?, authCode: String?, displayName: String? = nil, nonce: String? = nil,
+                               target: AuthAccount? = nil) async throws -> AuthAccount {
         if let target {
             guard provider != target.provider ||
                   target.providerUserID == nil || target.providerUserID == providerUserID else {
@@ -62,11 +64,11 @@ enum AuthService {
         }
         guard BackendConfig.isConfigured else { throw BackendError.notConfigured }
         guard let idToken, !idToken.isEmpty else { throw BackendError.notSignedIn }
-        if provider == .apple && (authCode?.isEmpty != false) { throw BackendError.appleReauthorization }
-        let session = try await SupabaseClient.shared.signIn(provider: provider, idToken: idToken, appleCode: authCode,
+        if provider == .apple && (authCode?.isEmpty != false || nonce == nil) { throw BackendError.appleReauthorization }
+        let session = try await SupabaseClient.shared.signIn(provider: provider, idToken: idToken, appleCode: authCode, nonce: nonce,
                                                              expectedUserID: target?.cloudID)
         return AuthAccount(provider: provider, userID: session.userID.uuidString.lowercased(),
-                           signedInAt: .now, providerUserID: providerUserID)
+                           signedInAt: .now, providerUserID: providerUserID, displayName: displayName)
     }
 
     @MainActor
@@ -98,7 +100,7 @@ extension AppState {
     /// Call on launch: if the user revoked the app in Apple ID settings, sign them out.
     func refreshAppleCredentialState() async {
         guard let account, account.provider == .apple else { return }
-        let appleID = account.providerUserID ?? account.userID
+        guard let appleID = account.providerUserID else { return }
         let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: appleID)
         if (state == .revoked || state == .notFound), self.account?.signedInAt == account.signedInAt {
             signOut()
@@ -119,6 +121,8 @@ struct SignInSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var working = false
     @State private var errorText: String?
+    @State private var appleNonce: String?
+    @State private var pendingAppleName: (subject: String, name: String)?
 
     private let buttonHeight: CGFloat = 52
 
@@ -135,7 +139,10 @@ struct SignInSheet: View {
 
             if reauthorizeApple || deletionTarget?.provider != .google {
                 SignInWithAppleButton(.continue) { request in
-                    request.requestedScopes = []   // data minimization
+                    request.requestedScopes = deletionTarget == nil ? [.fullName, .email] : []
+                    let nonce = UUID().uuidString.lowercased()
+                    appleNonce = nonce
+                    request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
                 } onCompletion: { result in
                     handleApple(result)
                 }
@@ -191,15 +198,27 @@ struct SignInSheet: View {
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) {
+        guard !working else { return }
         switch result {
         case .success(let auth):
             guard let cred = auth.credential as? ASAuthorizationAppleIDCredential else { return }
             let token = cred.identityToken.flatMap { String(data: $0, encoding: .utf8) }
             let code = cred.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+            if let fullName = cred.fullName {
+                let name = PersonNameComponentsFormatter().string(from: fullName)
+                if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    pendingAppleName = (cred.user, name)
+                }
+            }
+            let name = pendingAppleName?.subject == cred.user ? pendingAppleName?.name : nil
+            let nonce = appleNonce
+            appleNonce = nil
+            working = true
             Task {
                 await finish {
                     try await AuthService.completeSignIn(provider: .apple, providerUserID: cred.user,
-                                                         idToken: token, authCode: code, target: deletionTarget)
+                                                         idToken: token, authCode: code, displayName: name, nonce: nonce,
+                                                         target: deletionTarget)
                 }
             }
         case .failure(let error):
@@ -209,10 +228,10 @@ struct SignInSheet: View {
     }
 
     private func google() async {
+        guard !working else { return }
         working = true
         do {
             let login = try await AuthService.signInWithGoogle()
-            working = false
             await finish {
                 try await AuthService.completeSignIn(provider: .google, providerUserID: login.userID,
                                                      idToken: login.idToken, authCode: nil, target: deletionTarget)
@@ -262,10 +281,25 @@ enum AccountDeletion {
             throw BackendError.accountMismatch
         }
         try await SupabaseClient.shared.deleteAccount(userID: id)
-        guard app.cloudAccount?.cloudID == id else { return }
+        try finish(app: app, id: id)
+    }
+
+    @MainActor
+    static func recoverCompletedDeletion(app: AppState) async {
+        guard let id = app.cloudAccount?.cloudID,
+              (try? await SupabaseClient.shared.confirmCompletedDeletion(userID: id)) == true else { return }
+        try? finish(app: app, id: id)
+    }
+
+    @MainActor
+    private static func finish(app: AppState, id: UUID) throws {
+        guard app.cloudAccount?.cloudID == id else {
+            if app.cloudAccount == nil { return } // The other waiter already finished.
+            throw BackendError.accountMismatch
+        }
         AuthService.signOutGoogle()
         PushRegistrar.stopLocalDelivery()
         app.eraseEverything()
-        SecureStore.delete("deletion.receipt." + id.uuidString.lowercased())
+        SecureStore.delete(SupabaseClient.deletionReceiptKey(id))
     }
 }

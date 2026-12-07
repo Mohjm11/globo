@@ -1,76 +1,19 @@
-import { createClient, type User } from "npm:@supabase/supabase-js@2.120.0";
-import * as jose from "npm:jose@5.2.0";
-
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...cors, "Content-Type": "application/json" },
-  });
-}
-
-function requiredEnv(name: string): string {
-  const value = Deno.env.get(name);
-  if (!value) throw new Error(`Missing environment variable: ${name}`);
-  return value;
-}
-
-function adminClient() {
-  return createClient(
-    requiredEnv("SUPABASE_URL"),
-    requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
-  );
-}
-
-async function requireUser(req: Request): Promise<User> {
-  const authorization = req.headers.get("Authorization");
-  if (!authorization) throw json({ error: "not_signed_in" }, 401);
-
-  const client = createClient(
-    requiredEnv("SUPABASE_URL"),
-    requiredEnv("SUPABASE_ANON_KEY"),
-    { global: { headers: { Authorization: authorization } } },
-  );
-
-  const { data, error } = await client.auth.getUser();
-  if (error || !data.user) throw json({ error: "not_signed_in" }, 401);
-  return data.user;
-}
-
-async function appleClientSecret(clientId: string): Promise<string> {
-  const privateKey = requiredEnv("APPLE_PRIVATE_KEY").replace(/\\n/g, "\n");
-  const key = await jose.importPKCS8(privateKey, "ES256");
-
-  return new jose.SignJWT({})
-    .setProtectedHeader({ alg: "ES256", kid: requiredEnv("APPLE_KEY_ID") })
-    .setIssuer(requiredEnv("APPLE_TEAM_ID"))
-    .setIssuedAt()
-    .setExpirationTime("5m")
-    .setAudience("https://appleid.apple.com")
-    .setSubject(clientId)
-    .sign(key);
-}
+import { adminClient, appleClientSecret, isUUID, json, requireUser, serveJSON } from "../_shared/common.ts";
 
 function checkError(
-  error: { message: string } | null,
+  error: unknown,
   operation: string,
 ): void {
-  if (error) throw new Error(`${operation}: ${error.message}`);
+  if (error) throw new Error(operation);
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+Deno.serve(serveJSON(2_048, async (req, body) => {
 
   let appleRevoked = false;
+  let release: (() => Promise<void>) | undefined;
   try {
-    const body = await req.json().catch(() => null);
-    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-    if (!uuid.test(body?.user_id ?? "") || !uuid.test(body?.receipt_id ?? "")) {
+    if (!isUUID(body.user_id) || !isUUID(body.receipt_id) ||
+        (body.status_only !== undefined && typeof body.status_only !== "boolean")) {
       return json({ error: "invalid_deletion_request" }, 400);
     }
     const admin = adminClient();
@@ -92,6 +35,16 @@ Deno.serve(async (req) => {
       if (!created) return json({ error: "account_deletion_retry" }, 409);
     }
 
+    const leaseId = crypto.randomUUID();
+    const { data: claimed, error: claimError } = await admin.rpc("claim_account_deletion", {
+      p_target: user.id, p_lease: leaseId,
+    });
+    checkError(claimError, "Claim account deletion");
+    if (!claimed) return json({ error: "account_deletion_retry" }, 409);
+    release = async () => {
+      await admin.rpc("release_account_deletion", { p_target: user.id, p_lease: leaseId });
+    };
+
     const { data: appleToken, error: lookupError } = await admin
       .from("apple_tokens")
       .select("refresh_token, revoked_at")
@@ -108,18 +61,20 @@ Deno.serve(async (req) => {
 
     appleRevoked = !!appleToken?.revoked_at;
     if (appleToken?.refresh_token && !appleRevoked) {
-      const clientId = requiredEnv("APPLE_CLIENT_ID");
+      const clientId = Deno.env.get("APPLE_CLIENT_ID")!;
       const response = await fetch("https://appleid.apple.com/auth/revoke", {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
           client_id: clientId,
-          client_secret: await appleClientSecret(clientId),
+          client_secret: await appleClientSecret(),
           token: appleToken.refresh_token,
           token_type_hint: "refresh_token",
         }),
       });
 
+      await response.body?.cancel();
       if (!response.ok) {
         console.error("Apple token revocation failed", response.status);
         return json({ error: "apple_revoke_failed" }, 502);
@@ -136,12 +91,25 @@ Deno.serve(async (req) => {
     // The auth deletion preserves hashed abuse windows, scrubs guest data and
     // cascades account rows in one database transaction.
     const { error: deleteUserError } = await admin.auth.admin.deleteUser(user.id);
-    checkError(deleteUserError, "Delete auth user");
+    if (deleteUserError) {
+      // A parallel retry may already have committed the auth deletion and receipts.
+      const { data: completed, error } = await admin.from("account_deletion_receipts")
+        .select("id").eq("id", body.receipt_id).eq("target_id", user.id)
+        .not("completed_at", "is", null).maybeSingle();
+      checkError(error, "Confirm deletion");
+      if (!completed) throw new Error("Delete auth user");
+    }
 
     return json({ ok: true });
   } catch (error) {
     if (error instanceof Response) return error;
-    console.error("delete-account failed", error);
+    console.error("Account deletion failed");
     return json({ error: appleRevoked ? "apple_revoked_account_deletion_pending" : "account_deletion_retry" }, 503);
+  } finally {
+    try {
+      await release?.();
+    } catch {
+      // The lease expires and a retry can resume from the revocation checkpoint.
+    }
   }
-});
+}));

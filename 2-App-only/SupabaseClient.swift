@@ -7,14 +7,14 @@ import Foundation
 import Security
 
 enum BackendError: Error, LocalizedError, Equatable {
-    case notConfigured, notSignedIn, reauthenticate, appleReauthorization, accountMismatch
+    case notConfigured, notSignedIn, reauthenticate, appleReauthorization, accountMismatch, refreshRejected
     case server(String)
     case network(String)
 
     var errorDescription: String? {
         switch self {
         case .notConfigured: "The cloud service isn't set up in this build yet."
-        case .notSignedIn: "Please sign in first."
+        case .notSignedIn, .refreshRejected: "Please sign in first."
         case .reauthenticate: "Sign in again with the account you want to delete."
         case .appleReauthorization: "Authorize Blobo with Apple again to delete this account."
         case .accountMismatch: "Use the same account you originally signed in with."
@@ -46,12 +46,14 @@ enum SecureStore {
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
-    static func set(_ data: Data, for key: String) {
-        delete(key)
+    @discardableResult
+    static func set(_ data: Data, for key: String) -> Bool {
         var q = query(key)
+        let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status != errSecItemNotFound { return status == errSecSuccess }
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
     static func delete(_ key: String) {
@@ -111,6 +113,9 @@ actor SupabaseClient {
     private var session: SupabaseSession?
     private(set) var generation: UInt64 = 0
     private var refreshTask: Task<SupabaseSession, Error>?
+    private var deletionTasks: [UUID: Task<Void, Error>] = [:]
+    private let transport = URLSession(configuration: .ephemeral)
+    private static let refreshPath = "/auth/v1/token?grant_type=refresh_token"
 
     init() {
         if let data = SecureStore.get(Self.sessionKey) {
@@ -124,10 +129,12 @@ actor SupabaseClient {
     // MARK: Auth
 
     /// Stage the provider session until identity validation and Apple linking both succeed.
-    func signIn(provider: AuthProvider, idToken: String, appleCode: String?, expectedUserID: UUID?) async throws -> SupabaseSession {
+    func signIn(provider: AuthProvider, idToken: String, appleCode: String?, nonce: String?, expectedUserID: UUID?) async throws -> SupabaseSession {
         invalidateGeneration()
         let attempt = generation
-        let body = try JSONSerialization.data(withJSONObject: ["provider": provider.rawValue, "id_token": idToken])
+        var payload = ["provider": provider.rawValue, "id_token": idToken]
+        payload["nonce"] = nonce
+        let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await send("/auth/v1/token?grant_type=id_token", method: "POST", body: body, useSession: false)
         let candidate = try parseSession(data)
         guard generation == attempt else { throw BackendError.notSignedIn }
@@ -170,7 +177,7 @@ actor SupabaseClient {
         var bearer = previous.accessToken
         if previous.expiresAt <= .now,
            let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": previous.refreshToken]),
-           let data = try? await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
+           let data = try? await send(Self.refreshPath, method: "POST",
                                       body: body, useSession: false),
            let cleanupSession = try? parseSession(data), cleanupSession.userID == previous.userID {
             // Use the refreshed bearer only for cleanup of the signed-out session.
@@ -203,39 +210,66 @@ actor SupabaseClient {
     }
 
     func deleteAccount(userID: UUID) async throws {
-        let target = userID.uuidString.lowercased()
-        let key = "deletion.receipt." + target
-        let saved = SecureStore.get(key).flatMap { String(data: $0, encoding: .utf8) }
-        let receipt = saved ?? UUID().uuidString.lowercased()
-        let attempt = generation
-        let endpoint = "/functions/v1/delete-account"
-        var payload: [String: Any] = ["user_id": target, "receipt_id": receipt]
+        if let inFlight = deletionTasks[userID] { return try await inFlight.value }
+        let task = Task { try await performDeletion(userID: userID) }
+        deletionTasks[userID] = task
+        defer { deletionTasks[userID] = nil }
+        try await task.value
+    }
 
+    private func performDeletion(userID: UUID) async throws {
+        let target = userID.uuidString.lowercased()
+        let key = Self.deletionReceiptKey(userID)
+        let saved = SecureStore.get(key).flatMap { String(data: $0, encoding: .utf8) }
         if session?.userID == userID {
-            SecureStore.set(Data(receipt.utf8), for: key)
-            let body = try JSONSerialization.data(withJSONObject: payload)
+            let receipt = saved ?? UUID().uuidString.lowercased()
+            guard SecureStore.set(Data(receipt.utf8), for: key) else {
+                throw BackendError.server("Couldn't save a confirmation receipt. Try again after unlocking this device.")
+            }
+            let attempt = generation
+            let body = try JSONSerialization.data(withJSONObject: ["user_id": target, "receipt_id": receipt])
             do {
-                try requireSuccess(try await send(endpoint, method: "POST", body: body))
+                try requireSuccess(try await send("/functions/v1/delete-account", method: "POST", body: body))
+                guard generation == attempt, session?.userID == userID else { throw BackendError.accountMismatch }
                 clearSession()
                 return
             } catch BackendError.notSignedIn {
-                // The response to a previous successful delete may have been lost.
+                // A previous successful delete can invalidate the bearer before its response arrives.
+            } catch BackendError.network {
+                // Check the saved receipt once in case the request committed before disconnecting.
+                guard (try? await confirmCompletedDeletion(userID: userID)) == true else {
+                    throw BackendError.server("account_deletion_retry")
+                }
+                return
             }
         } else if saved == nil {
             throw BackendError.reauthenticate
         }
 
-        payload["status_only"] = true
-        let body = try JSONSerialization.data(withJSONObject: payload)
+        guard try await confirmCompletedDeletion(userID: userID) else { throw BackendError.reauthenticate }
+    }
+
+    static func deletionReceiptKey(_ userID: UUID) -> String {
+        "deletion.receipt." + userID.uuidString.lowercased()
+    }
+
+    func confirmCompletedDeletion(userID: UUID) async throws -> Bool {
+        guard let data = SecureStore.get(Self.deletionReceiptKey(userID)),
+              let receipt = String(data: data, encoding: .utf8) else { return false }
+        let attempt = generation
+        let body = try JSONSerialization.data(withJSONObject: [
+            "user_id": userID.uuidString.lowercased(), "receipt_id": receipt, "status_only": true,
+        ])
         do {
-            try requireSuccess(try await send(endpoint, method: "POST", body: body, useSession: false))
+            try requireSuccess(try await send("/functions/v1/delete-account", method: "POST", body: body, useSession: false))
         } catch BackendError.server("deletion_unconfirmed") {
-            throw BackendError.reauthenticate
+            return false
         }
-        guard session == nil || (generation == attempt && session?.userID == userID) else {
+        guard generation == attempt, session == nil || session?.userID == userID else {
             throw BackendError.accountMismatch
         }
         clearSession()
+        return true
     }
 
     private func store(_ s: SupabaseSession) {
@@ -268,7 +302,7 @@ actor SupabaseClient {
                 defer { if generation == attempt { refreshTask = nil } }
                 let body = try JSONSerialization.data(withJSONObject: ["refresh_token": current.refreshToken])
                 do {
-                    let data = try await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
+                    let data = try await send(Self.refreshPath, method: "POST",
                                               body: body, useSession: false)
                     let refreshed = try parseSession(data)
                     guard generation == attempt, refreshed.userID == current.userID else {
@@ -276,7 +310,7 @@ actor SupabaseClient {
                     }
                     store(refreshed)
                     return refreshed
-                } catch BackendError.server {
+                } catch BackendError.refreshRejected {
                     if generation == attempt { clearSession() }
                     throw BackendError.notSignedIn
                 }
@@ -335,26 +369,44 @@ actor SupabaseClient {
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         let (data, response): (Data, URLResponse)
-        do { (data, response) = try await URLSession.shared.data(for: req) }
-        catch { throw BackendError.network(error.localizedDescription) }
+        do { (data, response) = try await transport.data(for: req) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            throw BackendError.network("Check your connection and try again.")
+        }
 
         guard !useSession || generation == requestGeneration else { throw BackendError.notSignedIn }
         guard let http = response as? HTTPURLResponse else { throw BackendError.network("No response") }
         guard (200..<300).contains(http.statusCode) else {
             let message = Self.errorMessage(data, status: http.statusCode)
-            if useSession && http.statusCode == 401 { throw BackendError.notSignedIn }
+            if path == Self.refreshPath && [400, 401, 403].contains(http.statusCode) {
+                throw BackendError.refreshRejected
+            }
+            if useSession && http.statusCode == 401 {
+                clearSession()
+                throw BackendError.notSignedIn
+            }
             if message == "apple_reauthorization_required" { throw BackendError.appleReauthorization }
             throw BackendError.server(message)
         }
         return data
     }
 
-    private static func errorMessage(_ data: Data, status: Int) -> String {
+    static func errorMessage(_ data: Data, status: Int) -> String {
+        let publicCodes: Set<String> = [
+            "account_deletion_retry", "apple_reauthorization_required", "apple_revoked_account_deletion_pending",
+            "deletion_unconfirmed", "already_claimed", "already_in_link", "cooldown", "expired", "host_not_pro",
+            "host_pro_lapsed", "invalid_activity", "invalid_code", "is_host", "not_active", "not_found",
+            "not_signed_in", "nudge_cooldown", "nudge_recorded_push_pending", "purchase_already_linked",
+            "rate_limited", "slot_in_use",
+        ]
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            for key in ["message", "msg", "error_description", "error"] {
-                if let s = obj[key] as? String, !s.isEmpty { return s }
+            for key in ["message", "error"] {
+                if let code = obj[key] as? String, publicCodes.contains(code) { return code }
             }
         }
-        return "Request failed (\(status))."
+        return status == 429 ? "Too many requests. Try again in a moment."
+            : "The cloud request couldn't be completed. Try again."
     }
 }

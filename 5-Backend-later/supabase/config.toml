@@ -15,3 +15,7 @@ verify_jwt = false
 [functions.delete-account]
 # Authenticated deletion and opaque confirmation receipts are validated by the handler.
 verify_jwt = false
+
+[functions.apple-link]
+# The handler validates the caller through Auth, including asymmetric JWTs.
+verify_jwt = false

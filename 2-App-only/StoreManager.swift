@@ -31,6 +31,11 @@ final class StoreManager {
 
     private(set) var products: [Product] = []
     private(set) var loadState: LoadState = .idle
+    private(set) var storeActionInProgress = false
+    var loadStateIsUnavailable: Bool {
+        if case .loaded = loadState { return false }
+        return true
+    }
     var isPro: Bool { verifiedUntil.map { Date.now < $0 } ?? false }
     private var verifiedUntil: Date?
     private(set) var activeProductID: String?
@@ -46,6 +51,7 @@ final class StoreManager {
     @ObservationIgnored var reportCloudError: ((Error) -> Void)?
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var entitlementRead = UUID()
+    @ObservationIgnored private var productRequest = UUID()
     @ObservationIgnored private var updatesTask: Task<Void, Never>?
 
     deinit { updatesTask?.cancel(); expiryTask?.cancel() }
@@ -64,10 +70,14 @@ final class StoreManager {
         activeProductID = nil
         expirationDate = nil
         willAutoRenew = nil
+        let cached = hasPublishedAccess ? nil : LocalPurchaseAccess.read()
         access = LocalPurchaseAccess(accountID: account?.cloudID, allowsDeviceOnlyPurchases: allowsDeviceOnlyPurchases)
+        if let id = account?.cloudID, cached?.accountID == id {
+            access.coverage = cached?.coverage ?? []
+        }
         access.publish()
         hasPublishedAccess = true
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 
     /// Call once at launch. Listening starts first so no transaction is missed.
@@ -83,36 +93,58 @@ final class StoreManager {
                 }
             }
         }
-        await loadProducts()
+        async let catalog: Void = loadProducts()
         await refreshEntitlements()
+        await catalog
     }
 
     func loadProducts() async {
+        if case .loading = loadState { return }
         loadState = .loading
+        products = []
+        trialEligibleIDs = []
+        let request = UUID()
+        productRequest = request
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(15))
+            guard productRequest == request else { return }
+            productRequest = UUID()
+            loadState = .failed("The App Store didn’t respond. Try again in a moment.")
+        }
+        defer { timeout.cancel() }
         do {
             let fetched = try await Product.products(for: ProProduct.allCases.map(\.rawValue))
-            products = ProProduct.allCases.compactMap { kind in
+            let available = ProProduct.allCases.compactMap { kind in
                 fetched.first { product in
                     product.id == kind.rawValue &&
                         product.type == (kind == .lifetime ? .nonConsumable : .autoRenewable)
                 }
             }
             var eligible: Set<String> = []
-            for product in products {
+            for product in available {
                 if let subscription = product.subscription, await subscription.isEligibleForIntroOffer {
                     eligible.insert(product.id)
                 }
             }
+            guard request == productRequest else { return }
+            products = available
             trialEligibleIDs = eligible
-            loadState = products.isEmpty ? .failed("Plans aren't available right now.") : .loaded
+            loadState = available.isEmpty ? .failed("Plans aren't available right now.") : .loaded
         } catch {
-            loadState = .failed(error.localizedDescription)
+            guard request == productRequest else { return }
+            loadState = .failed("Plans couldn’t be loaded. Check your connection and try again.")
         }
     }
 
     // MARK: Purchase / Restore
 
     func purchase(_ product: Product) async -> PurchaseOutcome {
+        guard !storeActionInProgress else { return .failed("A purchase or restore is already in progress.") }
+        guard !loadStateIsUnavailable, products.contains(where: { $0.id == product.id }) else {
+            return .failed("This plan is temporarily unavailable.")
+        }
+        storeActionInProgress = true
+        defer { storeActionInProgress = false }
         let accountToken = access.accountID
         guard accountToken != nil || access.allowsDeviceOnlyPurchases else {
             return .failed("Sign in to your Blobo account to purchase Pro.")
@@ -149,6 +181,9 @@ final class StoreManager {
 
     /// Required by App Store Review Guideline 3.1.1: shown on the paywall AND in Settings.
     func restore() async -> RestoreOutcome {
+        guard !storeActionInProgress else { return .failed("A purchase or restore is already in progress.") }
+        storeActionInProgress = true
+        defer { storeActionInProgress = false }
         do {
             let generation = accountGeneration
             guard access.accountID != nil || access.allowsDeviceOnlyPurchases else {
@@ -204,7 +239,7 @@ final class StoreManager {
         willAutoRenew = nil
         expirationDate = activeUntil == .distantFuture ? nil : activeUntil
         verifiedUntil = activeUntil
-        if changed { WidgetCenter.shared.reloadAllTimelines() }
+        if changed { WidgetRefresh.request() }
         expiryTask?.cancel()
         if let end = expirationDate {
             expiryTask = Task { [weak self] in
@@ -302,7 +337,7 @@ final class StoreManager {
         if access.coverage != coverage {
             access.coverage = coverage
             access.publish()
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetRefresh.request()
         }
         await refreshEntitlements()
     }

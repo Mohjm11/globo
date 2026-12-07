@@ -150,8 +150,13 @@ struct SharedState: Codable {
     /// Wallet + grow-only lifetime counter.
     mutating func earn(_ coins: Int) {
         guard coins > 0 else { return }
-        self.coins += coins
-        lifetimeCoins += coins
+        self.coins = Self.add(coins, to: self.coins)
+        lifetimeCoins = Self.add(coins, to: lifetimeCoins)
+    }
+
+    static func add(_ amount: Int, to count: Int) -> Int {
+        let (sum, overflow) = max(0, count).addingReportingOverflow(amount)
+        return overflow ? Int.max : sum
     }
 
     mutating func recordActivity(at now: Date, isPro: Bool, calendar: Calendar = .current) {
@@ -169,8 +174,8 @@ enum StreakRules {
         let gap = calendar.dateComponents([.day], from: last, to: today).day ?? 0
         switch gap {
         case ..<1: break                                   // same day
-        case 1: streak += 1
-        case 2 where isPro: streak += 1                    // freeze used
+        case 1: streak = SharedState.add(1, to: streak)
+        case 2 where isPro: streak = SharedState.add(1, to: streak)                    // freeze used
         default: streak = 1
         }
     }
@@ -220,7 +225,26 @@ struct TogetherState: Codable, Equatable {
     }
 }
 
+/// Batch app-side updates. The timeline provider never requests a reload, and
+/// WidgetKit automatically refreshes an interactive widget after an answer.
+enum WidgetRefresh {
+    @MainActor private static var scheduled = false
+
+    static func request() {
+        Task { @MainActor in
+            guard !scheduled else { return }
+            scheduled = true
+            try? await Task.sleep(for: .milliseconds(500))
+            scheduled = false
+            WidgetCenter.shared.reloadTimelines(ofKind: "BlobWidget")
+        }
+    }
+}
+
 enum SharedStore {
+    static let maximumStateBytes = 256 * 1024
+    private static let fallbackLock = NSLock()
+    private static let erasedKey = "sharedState.erased"
     private static let legacyKey = "sharedState.v1"
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: SharedConfig.appGroupID) ?? .standard
@@ -231,24 +255,28 @@ enum SharedStore {
             .appendingPathComponent("sharedState.json")
     }
 
-    private static func decode(_ data: Data?) -> SharedState? {
-        guard let data else { return nil }
+    static func decode(_ data: Data?) -> SharedState? {
+        guard let data, data.count <= maximumStateBytes else { return nil }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         return try? dec.decode(SharedState.self, from: data)
     }
 
     private static func encode(_ state: SharedState) -> Data? {
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        return try? enc.encode(state)
+        guard let data = try? enc.encode(state), data.count <= maximumStateBytes else { return nil }
+        return data
     }
 
     private enum ReadResult {
-        case missing, unavailable, value(SharedState)
+        case missing, corrupt, unavailable, value(SharedState)
     }
 
     private static func read(_ url: URL) -> ReadResult {
         do {
-            guard let state = decode(try Data(contentsOf: url)) else { return .unavailable }
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            let data = try file.read(upToCount: maximumStateBytes + 1)
+            guard let state = decode(data) else { return .corrupt }
             return .value(state)
         } catch let error as NSError {
             return error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
@@ -258,48 +286,67 @@ enum SharedStore {
 
     private static func readLegacy() -> ReadResult {
         guard let value = defaults.object(forKey: legacyKey) else { return .missing }
-        return decode(value as? Data).map(ReadResult.value) ?? .unavailable
+        return decode(value as? Data).map(ReadResult.value) ?? .corrupt
     }
 
     private static func readableState(_ result: ReadResult) -> SharedState? {
         switch result {
         case .value(let state): return state
         case .missing: return SharedState()
-        case .unavailable: return nil
+        case .corrupt, .unavailable: return nil
         }
     }
 
-    static func load() -> SharedState {
-        guard let url = fileURL else { return readableState(readLegacy()) ?? SharedState() }
-        var state: SharedState?
-        var error: NSError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
-            switch read(readURL) {
-            case .missing: state = readableState(readLegacy())
-            case let result: state = readableState(result)
+    enum Health: Equatable { case ready, corrupt, unavailable }
+
+    static func snapshot() -> (state: SharedState, health: Health) {
+        if defaults.bool(forKey: erasedKey) { return (SharedState(), .ready) }
+        var result = ReadResult.unavailable
+        if let url = fileURL {
+            var error: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
+                result = defaults.bool(forKey: erasedKey) ? .missing : read(readURL)
+                if case .missing = result, !defaults.bool(forKey: erasedKey) { result = readLegacy() }
             }
+        } else {
+            result = readLegacy()
         }
-        return state ?? SharedState()
+        switch result {
+        case .value(let state): return (state, .ready)
+        case .missing: return (SharedState(), .ready)
+        case .corrupt: return (SharedState(), .corrupt)
+        case .unavailable: return (SharedState(), .unavailable)
+        }
     }
+
+    static func load() -> SharedState { snapshot().state }
 
     /// Atomic read-modify-write across the app and widget. Never replace unreadable progress.
     @discardableResult
-    static func mutate(_ body: (inout SharedState) -> Void) -> SharedState? {
+    static func mutate(recoverCorruption: Bool = false, _ body: (inout SharedState) -> Void) -> SharedState? {
+        func initialState(_ result: ReadResult) -> SharedState? {
+            if recoverCorruption, case .corrupt = result { return SharedState() }
+            return readableState(result)
+        }
         guard let url = fileURL else {
-            guard var state = readableState(readLegacy()) else { return nil }
+            fallbackLock.lock()
+            defer { fallbackLock.unlock() }
+            let result = defaults.bool(forKey: erasedKey) ? .missing : readLegacy()
+            guard var state = initialState(result) else { return nil }
             body(&state)
             guard let data = encode(state) else { return nil }
             defaults.set(data, forKey: legacyKey)
+            defaults.removeObject(forKey: erasedKey)
             return state
         }
         var out: SharedState?
         var error: NSError?
         NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &error) { writeURL in
-            let result = read(writeURL)
+            let result = defaults.bool(forKey: erasedKey) ? .missing : read(writeURL)
             let state: SharedState?
             switch result {
-            case .missing: state = readableState(readLegacy())
-            default: state = readableState(result)
+            case .missing: state = initialState(defaults.bool(forKey: erasedKey) ? .missing : readLegacy())
+            default: state = initialState(result)
             }
             guard var state else { return }
             body(&state)
@@ -307,6 +354,7 @@ enum SharedStore {
                 do {
                     try data.write(to: writeURL, options: .atomic)
                     defaults.removeObject(forKey: legacyKey)
+                    defaults.removeObject(forKey: erasedKey)
                     out = state
                 } catch {
                     // Preserve the previous file; a later write can retry.
@@ -316,25 +364,41 @@ enum SharedStore {
         return out
     }
 
-    static func syncProfile(_ profile: BlobProfile) {
-        mutate {
+    @discardableResult
+    static func syncProfile(_ profile: BlobProfile, recoverCorruption: Bool = false) -> Bool {
+        guard mutate(recoverCorruption: recoverCorruption, {
             $0.language = profile.language
             $0.outfit = profile.outfit
             $0.skinHex = profile.skinHex
             $0.blobName = profile.name
             $0.createdAt = .now
-        }
-        WidgetCenter.shared.reloadAllTimelines()
+        }) != nil else { return false }
+        WidgetRefresh.request()
+        return true
     }
 
     static func erase() {
         if let url = fileURL {
+            // Keep the old file hidden if the device temporarily denies removal.
+            defaults.set(true, forKey: erasedKey)
+            defaults.removeObject(forKey: legacyKey)
             var error: NSError?
-            NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &error) {
-                try? FileManager.default.removeItem(at: $0)
+            NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &error) { writeURL in
+                defaults.set(true, forKey: erasedKey)
+                do {
+                    try FileManager.default.removeItem(at: writeURL)
+                    defaults.removeObject(forKey: erasedKey)
+                } catch CocoaError.fileNoSuchFile {
+                    defaults.removeObject(forKey: erasedKey)
+                } catch {
+                    // The next successful write starts from an empty state.
+                }
             }
+        } else {
+            fallbackLock.lock()
+            defaults.removeObject(forKey: legacyKey)
+            fallbackLock.unlock()
         }
-        defaults.removeObject(forKey: legacyKey)
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 }

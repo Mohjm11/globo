@@ -78,6 +78,7 @@ struct CoParentingHubView: View {
                     }
                     if coStore.isBusy { ProgressView() }
                 }
+                .disabled(coStore.isPerformingAction)
                 .padding()
             }
             .background(Theme.Palette.oat)

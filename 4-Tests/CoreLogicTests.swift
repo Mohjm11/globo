@@ -400,3 +400,73 @@ final class WidgetReadinessTests: XCTestCase {
         XCTAssertFalse(state.isPlayable(at: expiry))
     }
 }
+
+final class LaunchHardeningTests: XCTestCase {
+    func testAppleRelayAccountPreservesFirstSignInName() throws {
+        let id = UUID().uuidString.lowercased()
+        let first = AuthAccount(provider: .apple, userID: id, signedInAt: .now,
+                                providerUserID: "apple-subject", displayName: "  Sam  ")
+            .preservingDisplayName(from: nil)
+
+        for name: String? in [nil, "", " \n\t "] {
+            let returning = AuthAccount(provider: .apple, userID: id, signedInAt: .now,
+                                        providerUserID: "apple-subject", displayName: name)
+            XCTAssertEqual(returning.preservingDisplayName(from: first).displayName, "Sam")
+        }
+
+        let oldAccount = """
+        {"provider":"apple","userID":"\(id)","signedInAt":0,
+         "providerUserID":"apple-subject","email":"alias@privaterelay.appleid.com"}
+        """
+        let returning = try JSONDecoder().decode(AuthAccount.self, from: Data(oldAccount.utf8))
+        XCTAssertEqual(returning.userID, id)
+        XCTAssertEqual(returning.preservingDisplayName(from: first).displayName, "Sam")
+        XCTAssertNil(AuthAccount(provider: .apple, userID: UUID().uuidString, signedInAt: .now)
+            .preservingDisplayName(from: first).displayName)
+    }
+
+    func testSharedStateDecodingBoundsAndLegacyFallback() throws {
+        XCTAssertNil(SharedStore.decode(Data("{".utf8)))
+        XCTAssertNil(SharedStore.decode(Data(repeating: 32, count: SharedStore.maximumStateBytes + 1)))
+        let oldState = try XCTUnwrap(SharedStore.decode(Data(#"{"coins":35,"language":"french"}"#.utf8)))
+        XCTAssertEqual(oldState.coins, 35)
+        XCTAssertEqual(oldState.language, .french)
+        XCTAssertNil(oldState.together)
+    }
+
+    func testCorruptedScheduleAndExtremeReviewCountersAreBounded() {
+        var state = SharedState()
+        state.activeStartHour = Int.min
+        state.activeEndHour = Int.max
+        state.askIntervalMinutes = Int.min
+        XCTAssertLessThanOrEqual(SlotScheduler.slots(on: .now, state: state, isPro: true).count, 96)
+
+        var card = CardState.new(id: "sample")
+        card.repetitions = Int.max
+        card.intervalDays = Int.max
+        card.correctCount = Int.max
+        SM2.review(&card, correct: true)
+        XCTAssertEqual(card.correctCount, Int.max)
+        XCTAssertEqual(card.repetitions, Int.max)
+        XCTAssertLessThan(card.intervalDays, Int.max)
+    }
+
+    func testOfflineShopRetryDoesNotSpendCoinsTwice() throws {
+        let item = try XCTUnwrap(Catalog.items.first { $0.id == "outfit.tokyoHoodie" })
+        var state = SharedState()
+        state.coins = item.price * 2
+        try ShopEngine.buy(item, state: &state, isPro: false).get()
+        let stored = try JSONEncoder().encode(state)
+        var reopened = try JSONDecoder().decode(SharedState.self, from: stored)
+        XCTAssertEqual(ShopEngine.buy(item, state: &reopened, isPro: false).err, .alreadyOwned)
+        XCTAssertEqual(reopened.coins, item.price)
+    }
+
+    func testBackendResponsesExposeOnlyRecognizedCodes() {
+        let privateError = Data(#"{"message":"insert failed at public.apple_tokens","details":"db internals"}"#.utf8)
+        XCTAssertEqual(SupabaseClient.errorMessage(privateError, status: 500),
+                       "The cloud request couldn't be completed. Try again.")
+        let knownError = Data(#"{"error":"nudge_cooldown"}"#.utf8)
+        XCTAssertEqual(SupabaseClient.errorMessage(knownError, status: 429), "nudge_cooldown")
+    }
+}

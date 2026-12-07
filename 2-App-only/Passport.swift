@@ -94,7 +94,7 @@ enum SpeedFeedEngine {
             s.speedFeedPlaysToday += 1
             s.earn(earned)
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
         return earned
     }
 }
