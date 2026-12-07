@@ -143,6 +143,12 @@ struct PaywallView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
+        .onChange(of: store.products.map(\.id), initial: true) { _, ids in
+            if !ids.contains(selected.rawValue),
+               let first = ids.first.flatMap(ProProduct.init(rawValue:)) {
+                selected = first
+            }
+        }
     }
 
     private func perk(_ symbol: String, _ text: String, highlight: Bool = false) -> some View {
@@ -242,15 +248,9 @@ struct PaywallView: View {
 
     private var ctaSubline: String? {
         guard let p = store.product(selected) else { return nil }
-        switch selected {
-        case .annual:
-            if store.annualTrialEligible, store.trialLength(p) != nil {
-                return "Then \(p.displayPrice)/year. Cancel anytime."
-            }
-            return "\(p.displayPrice)/year. Cancel anytime."
-        case .monthly: return "\(p.displayPrice)/month. Cancel anytime."
-        case .lifetime: return "\(p.displayPrice) one time. No renewals."
-        }
+        guard let period = store.periodLabel(p) else { return "\(p.displayPrice) one time. No renewals." }
+        let intro = (selected == .annual && store.annualTrialEligible && store.trialLength(p) != nil) ? "Then " : ""
+        return "\(intro)\(p.displayPrice) per \(period). Cancel anytime."
     }
 
     private var cta: some View {
@@ -332,14 +332,14 @@ struct PaywallView: View {
         if selected == .lifetime {
             return "Blobo Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."
         }
-        let period = selected == .annual ? "year" : "month"
+        guard let period = store.periodLabel(p) else { return "See the App Store purchase sheet for billing terms." }
         let trial = (selected == .annual && store.annualTrialEligible) ? store.trialLength(p) : nil
         let opening = trial.map {
             "Your \($0) free trial starts today. When it ends you'll be charged \(p.displayPrice) per \(period)."
         } ?? "You'll be charged \(p.displayPrice) per \(period)."
         return opening
             + " Payment is charged to your Apple ID account at confirmation of purchase (or when the trial ends)."
-            + " The subscription renews automatically at the same price unless you cancel at least 24 hours before the end of the current period."
+            + " The subscription renews automatically at the applicable price unless you cancel at least 24 hours before the end of the current period."
             + " Your account is charged for renewal within 24 hours before the period ends."
             + " Manage or cancel anytime in Settings > your name > Subscriptions."
             + " Any unused part of a free trial is forfeited when you buy a subscription."

@@ -1,13 +1,12 @@
-// POST { link_id, kind }. Records the nudge via the RPC (cooldown + rules enforced in SQL),
-// then sends an APNs push to the partner's devices. Preset messages only.
+// A database outbox commits the nudge and its delivery targets together.
 import { adminClient, cors, json, jose, requireUser, userClient } from "../_shared/common.ts";
 
-const MESSAGES: Record<string, string> = {
-  missesYou: "Your blob misses you!",
-  cheer: "You've got this!",
-  wakeUp: "Wake up, blob is sleepy…",
-  proud: "So proud of our blob!",
-};
+const messages = new Map([
+  ["missesYou", "Your blob misses you!"],
+  ["cheer", "You've got this!"],
+  ["wakeUp", "Wake up, blob is sleepy…"],
+  ["proud", "So proud of our blob!"],
+]);
 
 async function apnsJWT(): Promise<string> {
   const key = await jose.importPKCS8(Deno.env.get("APNS_PRIVATE_KEY")!.replace(/\\n/g, "\n"), "ES256");
@@ -18,41 +17,87 @@ async function apnsJWT(): Promise<string> {
     .sign(key);
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  try {
-    const user = await requireUser(req);
-    const { link_id, kind } = await req.json();
-    if (!MESSAGES[kind]) return json({ error: "bad_kind" }, 400);
-
-    const { error } = await userClient(req).rpc("send_nudge", { p_link: link_id, p_kind: kind });
-    if (error) return json({ error: error.message }, 400);
-
-    const admin = adminClient();
-    const { data: link } = await admin.from("co_parent_links").select("host_id, guest_id").eq("id", link_id).single();
-    const partner = link!.host_id === user.id ? link!.guest_id : link!.host_id;
-    if (!partner) return json({ ok: true, pushed: 0 });
-    const { data: tokens } = await admin.from("device_tokens").select("token").eq("user_id", partner);
-
-    const host = Deno.env.get("APNS_SANDBOX") === "true" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
-    const jwt = await apnsJWT();
-    let pushed = 0;
-    for (const { token } of tokens ?? []) {
-      const res = await fetch(`https://${host}/3/device/${token}`, {
+async function deliver(event: string, kind: string, sender: string | null): Promise<boolean> {
+  const message = messages.get(kind);
+  if (!message) throw new Error("Unknown stored nudge");
+  const admin = adminClient();
+  const { data: deliveries, error: claimError } = await admin.rpc("claim_nudge_deliveries", {
+    p_event: event, p_sender: sender,
+  });
+  if (claimError) throw claimError;
+  const jwt = deliveries?.length ? await apnsJWT() : null;
+  let retry = false;
+  for (const delivery of deliveries ?? []) {
+    const host = delivery.environment === "development" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+    let status = 503;
+    try {
+      const result = await fetch(`https://${host}/3/device/${delivery.token}`, {
         method: "POST",
+        signal: AbortSignal.timeout(8_000),
         headers: {
           authorization: `bearer ${jwt}`,
-          "apns-topic": Deno.env.get("APPLE_CLIENT_ID")!, // bundle ID
+          "apns-topic": Deno.env.get("APPLE_CLIENT_ID")!,
           "apns-push-type": "alert",
+          "apns-id": delivery.id,
+          "apns-expiration": "0",
         },
-        body: JSON.stringify({ aps: { alert: { title: "Blob", body: MESSAGES[kind] }, sound: "default" } }),
+        body: JSON.stringify({ aps: { alert: { title: "Blob", body: message }, sound: "default" } }),
       });
-      if (res.status === 410) await admin.from("device_tokens").delete().eq("token", token);
-      if (res.ok) pushed++;
+      status = result.status;
+      await result.body?.cancel();
+    } catch {
+      // Release the lease for retry if the transport failed.
     }
-    return json({ ok: true, pushed });
-  } catch (e) {
-    if (e instanceof Response) return e;
-    return json({ error: String(e) }, 500);
+    const { error } = await admin.rpc("finish_nudge_delivery", {
+      p_delivery: delivery.id, p_lease: delivery.lease_until, p_status: status,
+    });
+    retry ||= !!error || (status !== 200 && status !== 410);
+  }
+
+  const { count, error: pendingError } = await admin.from("nudge_deliveries")
+    .select("id", { count: "exact", head: true })
+    .eq("nudge_id", event).is("finished_at", null);
+  if (pendingError) throw pendingError;
+  return retry || (count ?? 0) > 0;
+}
+
+async function drain() {
+  const admin = adminClient();
+  const { data, error } = await admin.rpc("pending_nudge_events");
+  if (error) throw error;
+  const results = await Promise.allSettled((data ?? []).map(
+    (nudge: { id: string; kind: string }) => deliver(nudge.id, nudge.kind, null),
+  ));
+  const pending = results.filter((result) => result.status === "rejected" || result.value).length;
+  return json({ pending }, pending ? 503 : 200);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  let recorded = false;
+  try {
+    const scheduler = Deno.env.get("NUDGE_WORKER_SECRET");
+    if (scheduler && req.headers.get("x-nudge-worker-secret") === scheduler) return await drain();
+    const user = await requireUser(req);
+    const body = await req.json().catch(() => null);
+    const message = messages.get(body?.kind);
+    if (!message || typeof body?.link_id !== "string") return json({ error: "bad_kind" }, 400);
+
+    const { data: event, error: insertError } = await userClient(req).rpc("send_nudge", {
+      p_link: body.link_id, p_kind: body.kind,
+    });
+    if (insertError) {
+      if (insertError.code === "P0001") return json({ error: insertError.message }, 400);
+      throw insertError;
+    }
+    recorded = true;
+    return await deliver(event, body.kind, user.id)
+      ? json({ error: "nudge_recorded_push_pending" }, 503)
+      : json({ ok: true });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    console.error("Nudge processing failed");
+    return json({ error: recorded ? "nudge_recorded_push_pending" : "nudge_unavailable" }, 503);
   }
 });

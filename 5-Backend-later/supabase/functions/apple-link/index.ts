@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     }
 
     const { error } = await adminClient().from("apple_tokens")
-      .upsert({ user_id: user.id, refresh_token: tokens.refresh_token });
+      .upsert({ user_id: user.id, refresh_token: tokens.refresh_token, revoked_at: null });
     if (error) return json({ error: "apple_link_unavailable" }, 503);
     return json({ ok: true });
   } catch (error) {

@@ -44,6 +44,7 @@ struct CoParentLink: Codable, Identifiable, Equatable {
 
     var revokedAt: Date?                   // host removed guest
     var guestLeftAt: Date?
+    var serverStatus: String?
     var hostDeletedAt: Date?
 }
 
@@ -183,6 +184,22 @@ enum CoParenting {
         return now <= (link.hostProValidUntil ?? .distantPast)
     }
 
+    static func serverStatus(of link: CoParentLink) -> LinkStatus {
+        switch link.serverStatus {
+        case "active": return .active
+        case "invite_pending": return link.invite.map { .invitePending(expires: $0.expiresAt) } ?? .inviteExpired
+        case "awaiting_approval": return .awaitingApproval
+        case "grace": return .graceReadOnly(until: (link.hostProValidUntil ?? .distantPast).addingTimeInterval(7 * CoParentPolicy.day))
+        case "frozen":
+            let since = link.proRevokedAt ?? link.hostProValidUntil?.addingTimeInterval(7 * CoParentPolicy.day)
+                ?? link.hostProRefreshedAt
+            return .frozen(since: since)
+        case "ended": return .ended(.frozenRetentionExpired)
+        case "invite_expired": return .inviteExpired
+        default: return status(of: link)
+        }
+    }
+
     static func status(of link: CoParentLink, now: Date = .now) -> LinkStatus {
         if link.hostDeletedAt != nil { return .ended(.hostDeletedAccount) }
         if link.revokedAt != nil { return .ended(.hostRemovedGuest) }
@@ -201,13 +218,13 @@ enum CoParenting {
         }
         if now < validUntil { return .active }
         let graceEnd = validUntil.addingTimeInterval(TimeInterval(CoParentPolicy.graceDays) * CoParentPolicy.day)
-        if now <= graceEnd { return .graceReadOnly(until: graceEnd) }
+        if now < graceEnd { return .graceReadOnly(until: graceEnd) }
         return frozenOrEnded(since: graceEnd, now: now)
     }
 
     private static func frozenOrEnded(since: Date, now: Date) -> LinkStatus {
         let retention = TimeInterval(CoParentPolicy.frozenRetentionDays) * CoParentPolicy.day
-        return now > since + retention ? .ended(.frozenRetentionExpired) : .frozen(since: since)
+        return now >= since + retention ? .ended(.frozenRetentionExpired) : .frozen(since: since)
     }
 
     static func guestPermissions(for status: LinkStatus) -> GuestPermissions {
@@ -253,6 +270,8 @@ struct SharedBlobRecord: Codable, Equatable {
     var appearanceUpdatedAt: Date
     var language: AppLanguage = .french
 
+    var deviceCoins: Int?
+    var deviceAnswers: Int?
     var coinsByUser: [String: Int] = [:]
     var answeredByUser: [String: Int] = [:]
     var streak = 0

@@ -11,7 +11,7 @@ import Security
 // MARK: - Legal versions (bump to force re-consent)
 
 enum LegalVersion {
-    static let terms = "2026-12-06.1"
+    static let terms = "2026-12-07.2"
     static let privacy = "2026-12-07.1"
 }
 
@@ -170,6 +170,8 @@ final class AppState {
 
     /// Gate for Co-Parenting, CloudKit, sharing, nudges.
     var socialFeaturesEnabled: Bool { tier == .full }
+
+    var canUseSocialFeatures: Bool { socialFeaturesEnabled && hasCurrentConsent }
 
     var hasCurrentConsent: Bool {
         guard let last = consents.last else { return false }

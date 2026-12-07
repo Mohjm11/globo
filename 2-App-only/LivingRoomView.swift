@@ -94,7 +94,7 @@ struct LivingRoomView: View {
                         })
                     reviveButton(mood: mood, date: date)
                     snackTray
-                    if app.socialFeaturesEnabled {
+                    if app.canUseSocialFeatures {
                         CoParentStatusCard { coParentTapped() }
                     }
                     if !guideDismissed { guideCard }
@@ -243,6 +243,7 @@ struct LivingRoomView: View {
     /// Lazy auth: sign-in appears only now. Joining a friend's invite works for free users,
     /// so the hub itself isn't Pro-gated (only hosting is).
     private func coParentTapped() {
+        guard app.canUseSocialFeatures else { return }
         sheet = app.account == nil ? .signIn : .coParenting
     }
 

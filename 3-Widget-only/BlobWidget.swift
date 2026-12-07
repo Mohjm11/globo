@@ -43,7 +43,7 @@ struct BlobEntry: TimelineEntry {
                              prop: state.prop, streak: state.streak,
                              mood: MoodResolver.mood(state, at: date),
                              energy: MoodResolver.energy(state, at: date))
-        case .together, .second:
+        case .together, .second, .keptCopy:
             guard let t = state.slotState(choice) else {
                 return ShownBlob(outfit: .none, skinHex: state.skinHex, prop: .none, streak: 0, mood: .idle, energy: 1)
             }
@@ -67,12 +67,12 @@ enum TimelineBuilder {
         let note: String?
     }
 
-    private static func context(_ s: SharedState, _ choice: BlobChoice, isPro: Bool) -> Context {
+    private static func context(_ s: SharedState, _ choice: BlobChoice, isPro: Bool, at date: Date) -> Context {
         switch choice {
         case .mine:
             return Context(language: s.language, answeredSlotID: s.answeredSlotID, feedback: s.feedback,
                            careReference: s.lastAnsweredAt ?? s.createdAt, playable: true, note: nil)
-        case .together, .second:
+        case .together, .second, .keptCopy:
             guard let t = s.slotState(choice) else {
                 let hint = choice == .together ? "Co-parent a blob in the app first."
                                                : "Add a second blob in Settings (Blobo Pro)."
@@ -81,13 +81,13 @@ enum TimelineBuilder {
             }
             let proOK = choice != .second || isPro
             return Context(language: t.language, answeredSlotID: t.answeredSlotID, feedback: t.feedback,
-                           careReference: t.lastAnsweredAt ?? t.createdAt, playable: t.isPlayable && proOK,
+                           careReference: t.lastAnsweredAt ?? t.createdAt, playable: t.isPlayable(at: date) && proOK,
                            note: proOK ? t.note : "Blobo Pro is needed for a second blob.")
         }
     }
 
     static func phase(at date: Date, state: SharedState, isPro: Bool, choice: BlobChoice) -> WidgetPhase {
-        let c = context(state, choice, isPro: isPro)
+        let c = context(state, choice, isPro: isPro, at: date)
         guard let language = c.language else {
             return .message(choice == .mine ? "Open Blobo to adopt me!" : (c.note ?? "Open Blobo to set this blob up."))
         }
@@ -109,7 +109,7 @@ enum TimelineBuilder {
     static func entries(now: Date, theme: WidgetTheme, choice: BlobChoice) -> [BlobEntry] {
         let state = SharedStore.load()
         let isPro = SharedStore.isPro
-        let c = context(state, choice, isPro: isPro)
+        let c = context(state, choice, isPro: isPro, at: now)
 
         var dates: Set<Date> = [now]
         if let fb = c.feedback, fb.endsAt > now { dates.insert(fb.endsAt) }
@@ -120,9 +120,18 @@ enum TimelineBuilder {
             if d > now { dates.insert(d) }
         }
 
-        return dates.sorted().prefix(16).map { date in
-            BlobEntry(date: date, theme: theme, choice: choice, state: state, isPro: isPro,
-                      phase: phase(at: date, state: state, isPro: isPro, choice: choice))
+        var checkpoints = Set(dates.sorted().prefix(16))
+        if let expiry = SharedStore.proExpiresAt, expiry > now, expiry <= now.addingTimeInterval(86_400) {
+            checkpoints.insert(expiry)
+            SlotScheduler.boundaries(after: expiry, within: now.addingTimeInterval(86_400).timeIntervalSince(expiry),
+                                     state: state, isPro: false).forEach { checkpoints.insert($0) }
+        }
+        if let expiry = state.slotState(choice)?.accessUntil,
+           expiry > now, expiry <= now.addingTimeInterval(86_400) { checkpoints.insert(expiry) }
+        return checkpoints.sorted().map { date in
+            let proAtDate = SharedStore.isPro(at: date)
+            return BlobEntry(date: date, theme: theme, choice: choice, state: state, isPro: proAtDate,
+                             phase: phase(at: date, state: state, isPro: proAtDate, choice: choice))
         }
     }
 
@@ -334,8 +343,10 @@ struct BlobWidgetView: View {
             let shown = shownChoices(q, limit: limit)
             VStack(spacing: isLarge ? 8 : 4) {
                 ForEach(shown, id: \.0) { index, choice in
-                    Button(intent: AnswerQuestionIntent(cardID: q.cardID, slotID: q.slotID,
-                                                        isCorrect: index == q.correctIndex,
+                    Button(intent: AnswerQuestionIntent(questionID: q.id, slotID: q.slotID,
+                                                        windowID: SlotScheduler.current(at: entry.date, state: entry.state, isPro: entry.isPro)?.answerWindowID ?? "",
+                                                        generation: AnswerEngine.generation(for: entry.choice, state: entry.state),
+                                                        choice: index,
                                                         blob: entry.choice)) {
                         Text(choice)
                             .font(.system(size: isLarge ? 17 : 12, weight: .bold, design: .rounded))

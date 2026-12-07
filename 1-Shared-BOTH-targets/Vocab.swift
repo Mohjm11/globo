@@ -35,6 +35,10 @@ final class VocabLibrary {
 
     func entries(for language: AppLanguage) -> [VocabEntry] {
         lock.lock(); defer { lock.unlock() }
+        return loadEntries(for: language)
+    }
+
+    private func loadEntries(for language: AppLanguage) -> [VocabEntry] {
         if let hit = cache[language] { return hit }
         guard let file = language.vocabFile,
               let url = Bundle(for: VocabBundleToken.self).url(forResource: file, withExtension: "json")
@@ -49,14 +53,16 @@ final class VocabLibrary {
 
     /// Finds a word in any language (used for the "latest word" which may come from any blob).
     func entryAnywhere(id: String) -> VocabEntry? {
+        lock.lock(); defer { lock.unlock() }
         if let hit = index[id] { return hit }
-        for language in AppLanguage.allCases { _ = entries(for: language) }
+        for language in AppLanguage.allCases { _ = loadEntries(for: language) }
         return index[id]
     }
 
     func entry(id: String, language: AppLanguage?) -> VocabEntry? {
+        lock.lock(); defer { lock.unlock() }
         if let hit = index[id] { return hit }
-        if let language { _ = entries(for: language) }
+        if let language { _ = loadEntries(for: language) }
         return index[id]
     }
 }

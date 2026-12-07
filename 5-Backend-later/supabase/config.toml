@@ -7,3 +7,11 @@ verify_jwt = false
 [functions.reconcile-app-store]
 # Validate the caller with Supabase Auth in the handler, including asymmetric JWTs.
 verify_jwt = false
+
+[functions.nudge]
+# The handler verifies Supabase users or a dedicated outbox worker secret.
+verify_jwt = false
+
+[functions.delete-account]
+# Authenticated deletion and opaque confirmation receipts are validated by the handler.
+verify_jwt = false

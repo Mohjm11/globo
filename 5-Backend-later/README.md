@@ -107,3 +107,35 @@ Applying `schema.sql` retires the old activity merge RPC and clears legacy share
 totals once. Those totals could contain solo activity. The new RPC accepts shared-link totals
 from the updated app. Ship the compatible app alongside the database change and include the app's
 privacy manifest categories in the App Store Connect privacy questionnaire.
+
+## Link lifecycle, activity and push upgrade
+
+Apply the schema with the compatible iOS release. One open membership spans both roles. The
+migration retains the earliest approved link, then the earliest request among conflicts, and
+ends the remaining links. Ended rows preserve history, with guest identifiers removed from the
+host's shared activity. An expired invite releases its slot immediately on access. Unapproved
+requests expire after seven days, and frozen memberships end after 180 days. Schedule
+`select public.end_expired_links();` periodically with an admin-owned Supabase Cron job to
+persist expiry even when neither participant opens the app. The schema places pgcrypto in
+`extensions`.
+
+Shared activity uses installation-level cumulative counters. Existing server totals are the
+starting baseline. Existing snapshots start new installation counters, and writes receive an
+activity or appearance timestamp from PostgreSQL. A detached copy is selectable separately as
+**My saved blob** in Widget settings.
+
+Redeploy `nudge` and `delete-account` with their function-specific gateway settings from
+`supabase/config.toml`. Devices register again after the upgrade with the APNs environment
+from their signed build. A successful sign-out unregisters the installation on the server.
+An offline sign-out stops local notification registration and may leave the previous server
+registration until the device registers again or APNs invalidates the token.
+
+Nudges and delivery targets commit in one transaction. APNs runs after commit. Set a random
+`NUDGE_WORKER_SECRET` and schedule an HTTPS POST to `/functions/v1/nudge`, passing the
+secret in `X-Nudge-Worker-Secret` from a protected scheduler secret, to retry pending delivery.
+A retry can reuse the same APNs ID. Delivery can be repeated if Apple accepts a push and the
+database acknowledgement fails. Pending nudges expire after four hours. Purge nudge history
+after the cooldown window, and purge deletion receipts after the confirmation window you
+provide to users (for example seven days). Deletion receipts allow the app to confirm a
+completed delete even if the original response was lost. Auth deletion, guest activity scrub,
+and database cascades commit together after Apple revocation is checkpointed.

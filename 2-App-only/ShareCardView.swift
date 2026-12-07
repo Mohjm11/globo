@@ -76,6 +76,7 @@ struct ShareCardView: View {
 }
 
 struct ShareStudioView: View {
+    @Environment(AppState.self) private var app
     @Environment(StoreManager.self) private var store
     @State private var state = SharedStore.load()
     @State private var style: ShareCardView.Style = .polaroid
@@ -100,13 +101,13 @@ struct ShareStudioView: View {
                     .frame(width: style.size.width * scale, height: style.size.height * scale)
                     .shadow(color: Theme.Palette.espresso.opacity(0.15), radius: 10, y: 6)
 
-                if let image {
+                if app.canUseSocialFeatures, let image {
                     ShareLink(item: image, preview: SharePreview("My blob", image: image)) {
                         Label("Share to TikTok, Instagram and more", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(fill: Theme.Palette.butter))
-                } else {
+                } else if app.canUseSocialFeatures {
                     ProgressView()
                 }
                 Spacer(minLength: 0)
@@ -123,6 +124,7 @@ struct ShareStudioView: View {
 
     @MainActor
     private func render() {
+        guard app.canUseSocialFeatures else { image = nil; return }
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3   // 1080 px wide
         if let ui = renderer.uiImage { image = Image(uiImage: ui) }
