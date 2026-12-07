@@ -12,7 +12,7 @@ import Security
 
 enum LegalVersion {
     static let terms = "2026-12-06.1"
-    static let privacy = "2026-12-06.1"
+    static let privacy = "2026-12-07.1"
 }
 
 // MARK: - Age policy
@@ -109,6 +109,7 @@ struct AuthAccount: Codable {
     let provider: AuthProvider
     let userID: String          // Supabase user UUID when the cloud is configured, else the provider ID
     let signedInAt: Date
+    var cloudID: UUID? { UUID(uuidString: userID) }
     var providerUserID: String? = nil   // Apple/Google's own ID (used to check Apple credential state)
 }
 
@@ -148,13 +149,20 @@ final class AppState {
     private(set) var profile: BlobProfile?
     private(set) var onboardingComplete = false
     private(set) var account: AuthAccount?
+    private(set) var cloudAccount: AuthAccount?
+    @ObservationIgnored var cloudIdentityDidChange: ((AuthAccount?) -> Void)?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let storageKey = "appState.v1"
+    private static let deletionIdentityKey = "cloud.deletionIdentity"
 
     init(defaults: UserDefaults? = UserDefaults(suiteName: AppState.appGroupID)) {
         self.defaults = defaults ?? .standard
+        if let saved = SecureStore.get(Self.deletionIdentityKey) {
+            cloudAccount = try? JSONDecoder().decode(AuthAccount.self, from: saved)
+        }
         load()
+        if let account, account.cloudID != nil { rememberCloudAccount(account) }
         if tier == nil && AgeLock.isLocked { tier = .restricted }   // reinstall can't reset the gate
     }
 
@@ -205,23 +213,39 @@ final class AppState {
 
     func signIn(_ account: AuthAccount) {
         self.account = account
+        if account.cloudID != nil { rememberCloudAccount(account) }
+        cloudIdentityDidChange?(account)
         save()
     }
 
     func signOut() {
         account = nil
+        cloudIdentityDidChange?(nil)
         save()
     }
 
-    /// Hook for Settings > "Delete My Account & All Data".
-    /// The limited-mode Keychain flag is deliberately kept (it holds no personal data) so deleting
-    /// data cannot be used to dodge the age gate.
-    func eraseEverything() {
+    // Preserve the age lock. A local reset also preserves the cloud account and its deletion target.
+    func eraseEverything(keepCloudAccount: Bool = false) {
         defaults.removeObject(forKey: storageKey)
         SharedStore.erase()
         tier = AgeLock.isLocked ? .restricted : nil
         consents = []; profile = nil; onboardingComplete = false
-        account = nil
+        if !keepCloudAccount {
+            account = nil
+            cloudAccount = nil
+            SecureStore.delete(Self.deletionIdentityKey)
+        } else if account?.cloudID == nil {
+            account = nil
+        }
+        cloudIdentityDidChange?(account)
+        if keepCloudAccount { save() }
+    }
+
+    private func rememberCloudAccount(_ account: AuthAccount) {
+        cloudAccount = account
+        if let data = try? JSONEncoder().encode(account) {
+            SecureStore.set(data, for: Self.deletionIdentityKey)
+        }
     }
 
     // MARK: Persistence

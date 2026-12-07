@@ -7,7 +7,7 @@ import Foundation
 import Security
 
 enum BackendError: Error, LocalizedError, Equatable {
-    case notConfigured, notSignedIn
+    case notConfigured, notSignedIn, reauthenticate, appleReauthorization, accountMismatch
     case server(String)
     case network(String)
 
@@ -15,6 +15,9 @@ enum BackendError: Error, LocalizedError, Equatable {
         switch self {
         case .notConfigured: "The cloud service isn't set up in this build yet."
         case .notSignedIn: "Please sign in first."
+        case .reauthenticate: "Sign in again with the account you want to delete."
+        case .appleReauthorization: "Authorize Blobo with Apple again to delete this account."
+        case .accountMismatch: "Use the same account you originally signed in with."
         case .server(let m): m
         case .network(let m): "Network problem: \(m)"
         }
@@ -103,8 +106,11 @@ extension JSONDecoder {
 
 actor SupabaseClient {
     static let shared = SupabaseClient()
+    @TaskLocal static var expectedUserID: UUID?
     private static let sessionKey = "supabase.session"
     private var session: SupabaseSession?
+    private(set) var generation: UInt64 = 0
+    private var refreshTask: Task<SupabaseSession, Error>?
 
     init() {
         if let data = SecureStore.get(Self.sessionKey) {
@@ -117,23 +123,66 @@ actor SupabaseClient {
 
     // MARK: Auth
 
-    /// Exchanges a Sign in with Apple / Google ID token for a Supabase session.
-    func signIn(provider: AuthProvider, idToken: String) async throws -> SupabaseSession {
+    /// Stage the provider session until identity validation and Apple linking both succeed.
+    func signIn(provider: AuthProvider, idToken: String, appleCode: String?, expectedUserID: UUID?) async throws -> SupabaseSession {
+        invalidateGeneration()
+        let attempt = generation
         let body = try JSONSerialization.data(withJSONObject: ["provider": provider.rawValue, "id_token": idToken])
         let data = try await send("/auth/v1/token?grant_type=id_token", method: "POST", body: body, useSession: false)
-        let s = try parseSession(data)
-        store(s)
-        return s
+        let candidate = try parseSession(data)
+        guard generation == attempt else { throw BackendError.notSignedIn }
+        if let expectedUserID, candidate.userID != expectedUserID { throw BackendError.accountMismatch }
+        if provider == .apple {
+            guard let appleCode, !appleCode.isEmpty else { throw BackendError.appleReauthorization }
+            let linkBody = try JSONSerialization.data(withJSONObject: ["authorization_code": appleCode])
+            let linked = try await send("/functions/v1/apple-link", method: "POST", body: linkBody,
+                                        useSession: false, explicitBearer: candidate.accessToken)
+            try requireSuccess(linked)
+        }
+        try Task.checkCancellation()
+        guard generation == attempt else { throw BackendError.notSignedIn }
+        invalidateGeneration()
+        store(candidate)
+        return candidate
     }
 
     func signOut() async {
-        if session != nil { _ = try? await send("/auth/v1/logout", method: "POST") }
+        let token = session?.accessToken
         clearSession()
+        if let token {
+            _ = try? await send("/auth/v1/logout?scope=local", method: "POST", useSession: false, explicitBearer: token)
+        }
     }
 
     func clearSession() {
+        invalidateGeneration()
         session = nil
         SecureStore.delete(Self.sessionKey)
+    }
+
+    private func invalidateGeneration() {
+        generation &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    private func requireSuccess(_ data: Data) throws {
+        struct Result: Decodable { let ok: Bool }
+        guard (try? JSONDecoder().decode(Result.self, from: data).ok) == true else {
+            throw BackendError.server("The server did not confirm the request.")
+        }
+    }
+
+    func deleteAccount(userID: UUID) async throws {
+        guard session?.userID == userID else { throw BackendError.reauthenticate }
+        let body = try JSONSerialization.data(withJSONObject: ["user_id": userID.uuidString.lowercased()])
+        do {
+            let result = try await send("/functions/v1/delete-account", method: "POST", body: body)
+            try requireSuccess(result)
+            clearSession()
+        } catch BackendError.notSignedIn {
+            throw BackendError.reauthenticate
+        }
     }
 
     private func store(_ s: SupabaseSession) {
@@ -155,20 +204,35 @@ actor SupabaseClient {
     }
 
     private func accessToken() async throws -> String {
-        guard var s = session else { throw BackendError.notSignedIn }
-        if s.expiresAt.timeIntervalSinceNow < 60 {
-            do {
-                let body = try JSONSerialization.data(withJSONObject: ["refresh_token": s.refreshToken])
-                let data = try await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
-                                          body: body, useSession: false)
-                s = try parseSession(data)
-                store(s)
-            } catch BackendError.server {
-                clearSession()
-                throw BackendError.notSignedIn
+        guard let current = session else { throw BackendError.notSignedIn }
+        if current.expiresAt.timeIntervalSinceNow >= 60 { return current.accessToken }
+        let attempt = generation
+        let task: Task<SupabaseSession, Error>
+        if let refreshTask {
+            task = refreshTask
+        } else {
+            task = Task {
+                defer { if generation == attempt { refreshTask = nil } }
+                let body = try JSONSerialization.data(withJSONObject: ["refresh_token": current.refreshToken])
+                do {
+                    let data = try await send("/auth/v1/token?grant_type=refresh_token", method: "POST",
+                                              body: body, useSession: false)
+                    let refreshed = try parseSession(data)
+                    guard generation == attempt, refreshed.userID == current.userID else {
+                        throw BackendError.notSignedIn
+                    }
+                    store(refreshed)
+                    return refreshed
+                } catch BackendError.server {
+                    if generation == attempt { clearSession() }
+                    throw BackendError.notSignedIn
+                }
             }
+            refreshTask = task
         }
-        return s.accessToken
+        let refreshed = try await task.value
+        guard generation == attempt else { throw BackendError.notSignedIn }
+        return refreshed.accessToken
     }
 
     // MARK: Calls
@@ -198,7 +262,11 @@ actor SupabaseClient {
     // MARK: Transport
 
     private func send(_ path: String, method: String = "GET", body: Data? = nil,
-                      useSession: Bool = true) async throws -> Data {
+                      useSession: Bool = true, explicitBearer: String? = nil) async throws -> Data {
+        let requestGeneration = generation
+        if useSession, let expected = Self.expectedUserID, session?.userID != expected {
+            throw BackendError.notSignedIn
+        }
         guard BackendConfig.isConfigured else { throw BackendError.notConfigured }
         guard let url = URL(string: BackendConfig.supabaseURL.absoluteString + path) else {
             throw BackendError.network("Bad URL")
@@ -209,16 +277,21 @@ actor SupabaseClient {
         req.timeoutInterval = 20
         req.setValue(BackendConfig.anonKey, forHTTPHeaderField: "apikey")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let bearer = useSession ? try await accessToken() : BackendConfig.anonKey
+        let bearer = useSession ? try await accessToken() : (explicitBearer ?? BackendConfig.anonKey)
+        guard !useSession || generation == requestGeneration else { throw BackendError.notSignedIn }
         req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
 
         let (data, response): (Data, URLResponse)
         do { (data, response) = try await URLSession.shared.data(for: req) }
         catch { throw BackendError.network(error.localizedDescription) }
 
+        guard !useSession || generation == requestGeneration else { throw BackendError.notSignedIn }
         guard let http = response as? HTTPURLResponse else { throw BackendError.network("No response") }
         guard (200..<300).contains(http.statusCode) else {
-            throw BackendError.server(Self.errorMessage(data, status: http.statusCode))
+            let message = Self.errorMessage(data, status: http.statusCode)
+            if useSession && http.statusCode == 401 { throw BackendError.notSignedIn }
+            if message == "apple_reauthorization_required" { throw BackendError.appleReauthorization }
+            throw BackendError.server(message)
         }
         return data
     }

@@ -1,6 +1,6 @@
 //  SettingsView.swift
 //  Restore Purchases (Guideline 3.1.1), subscription management, widget frequency, sound/haptics,
-//  account controls, legal, and "Delete My Account & All Data" (cloud first, then local).
+//  account controls, legal, local reset and cloud account deletion.
 //  Target membership: App only.
 
 import SwiftUI
@@ -30,6 +30,11 @@ struct SettingsView: View {
 
     @State private var sheet: SettingsSheet?
     @State private var manageSubscriptions = false
+    @State private var confirmErase = false
+    @State private var reauthorize = false
+    @State private var reauthorizeApple = false
+    @State private var retryDeletion = false
+    @State private var deletionTarget: AuthAccount?
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var message: String?
@@ -107,10 +112,11 @@ struct SettingsView: View {
                         LabeledContent("Signed in with", value: account.provider.displayName)
                         Button("Sign out") {
                             Task {
-                                await AuthService.signOutEverywhere()
                                 app.signOut()
+                                await AuthService.signOutEverywhere()
                             }
                         }
+                        .disabled(deleting)
                     }
                 }
 
@@ -120,12 +126,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button(deleting ? "Deleting…" : "Delete My Account & All Data", role: .destructive) {
-                        confirmDelete = true
+                    Button("Erase Local Data", role: .destructive) { confirmErase = true }
+                        .disabled(deleting)
+                    if let target = app.cloudAccount {
+                        Button(deleting ? "Deleting…" : "Delete Account", role: .destructive) {
+                            deletionTarget = target
+                            confirmDelete = true
+                        }
+                        .disabled(deleting)
                     }
-                    .disabled(deleting)
                 } footer: {
-                    Text("Removes your cloud data (if any), then your blob, progress, consent record and sign-in from this device.")
+                    Text("Erasing local data resets this device. Delete Account also removes your cloud account.")
                 }
             }
             .navigationTitle("Settings")
@@ -138,8 +149,23 @@ struct SettingsView: View {
                 }
             }
             .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
-            .confirmationDialog("Delete everything?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete Everything", role: .destructive) { deleteEverything() }
+            .sheet(isPresented: $reauthorize, onDismiss: {
+                guard retryDeletion else { return }
+                retryDeletion = false
+                deleteAccount()
+            }) {
+                SignInSheet(deletionTarget: deletionTarget, reauthorizeApple: reauthorizeApple) { retryDeletion = true }
+            }
+            .confirmationDialog("Erase local data?", isPresented: $confirmErase, titleVisibility: .visible) {
+                Button("Erase Local Data", role: .destructive) {
+                    app.eraseEverything(keepCloudAccount: true)
+                    WidgetCenter.shared.reloadAllTimelines()
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete Account", role: .destructive) { deleteAccount() }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This can't be undone. An active subscription isn't canceled automatically; manage it in your Apple ID settings.")
@@ -162,15 +188,23 @@ struct SettingsView: View {
         shared = SharedStore.load()
     }
 
-    private func deleteEverything() {
+    private func deleteAccount() {
+        guard let target = deletionTarget, !deleting else { return }
         deleting = true
         Task {
+            defer { deleting = false }
             do {
-                try await AccountDeletion.deleteEverything(app: app)   // cloud first, then local
+                try await AccountDeletion.delete(app: app, target: target)
+                WidgetCenter.shared.reloadAllTimelines()
                 dismiss()
+            } catch BackendError.reauthenticate {
+                reauthorizeApple = target.provider == .apple
+                reauthorize = true
+            } catch BackendError.appleReauthorization {
+                reauthorizeApple = true
+                reauthorize = true
             } catch {
-                deleting = false
-                message = "We couldn't delete your cloud data, so nothing was removed. Check your connection and try again."
+                message = (error as? BackendError)?.errorDescription ?? "Account deletion couldn't be confirmed. Try again."
             }
         }
     }

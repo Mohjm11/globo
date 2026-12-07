@@ -25,7 +25,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 3.1 Signing in with Apple or Google is optional for solo play and may be needed for Co-Parenting. You are responsible for your device and your sign-in provider account.
 
-3.2 You can delete your account and data at any time in Settings > "Delete My Account & All Data". See the Privacy Policy for details.
+3.2 You can delete your account and data at any time in Settings > "Delete Account". Use "Erase Local Data" to reset this device. See the Privacy Policy for details.
 
 4. LICENSE AND ACCEPTABLE USE
 

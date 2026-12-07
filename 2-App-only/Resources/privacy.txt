@@ -1,11 +1,11 @@
 PRIVACY POLICY
-Version 2026-12-06.1   |   Effective: December 6, 2026
+Version 2026-12-07.1   |   Effective: December 7, 2026
 
 1. THE SHORT VERSION
 
 - No ads. No ad IDs. No tracking across other apps or websites. We do not sell or share your data for advertising.
 - Most of what the App knows about you stays on your device: your blob, your progress, your streak.
-- Signing in is optional. We store only a sign-in ID, not your name or email.
+- Signing in is optional. The cloud account stores identifiers and any profile information supplied by the sign-in provider.
 - Co-Parenting (the only feature that uses the cloud) is for users who passed the age check, and it uses our cloud service.
 - If you are under the minimum age, the App runs local-only: no accounts, no cloud, no Co-Parenting.
 - You can delete everything in Settings at any time.
@@ -16,8 +16,8 @@ Rabih Jammal, Lagos, Nigeria ("we", "us") is the controller of your personal dat
 
 3. WHAT WE COLLECT AND WHERE IT LIVES
 
-3.1 Created on your device (not sent to us)
-Your chosen language, your blob's name, outfit and colors, the words you have answered and your spaced-repetition schedule, coins, streak, widget settings and your Pro status as reported by the App Store. This is stored on your device, including a shared App Group container so the widget can work. Please don't use your real name as the blob's name.
+3.1 Solo play and widget data
+Your chosen language, your blob's name, outfit and colors, the words you have answered and your spaced-repetition schedule, coins, streak, widget settings and your Pro status as reported by the App Store. This is stored on your device, including a shared App Group container so the widget can work. The widget reads and updates this local store. It does not send data to our servers. The app syncs shared-blob activity only as described in section 3.6. Please don't use your real name as the blob's name.
 
 3.2 Age information
 At the start you enter a birth month and year. We use them once to decide which experience to give you. We do not store the date. We store only the result ("full" or "limited"). We also read your device's region setting to apply the right minimum age (13, or 16 in the EEA and UK). Your first answer is kept so that re-entering a different age does not change it. We also read your App Store country, where available, and apply the stricter minimum age of the two. If you are placed in limited mode, we keep a small "limited" flag in your device's Keychain. It contains no personal information and can survive uninstalling the App, so that reinstalling does not bypass the age check.
@@ -26,21 +26,21 @@ At the start you enter a birth month and year. We use them once to decide which 
 When you accept our Terms and Privacy Policy, the App records the time, the versions you accepted, your age result, the app version and your region code. This is kept on your device so we can show what you agreed to.
 
 3.4 Sign-in (optional)
-If you sign in with Apple or Google, we store an account identifier from that provider (a random ID, not your name or email) on your device. We ask Apple not to share your name or email. Signing in is never required to play; we only ask if you use Co-Parenting. Google may provide basic profile details during sign-in. The App does not save those details in its local account record. Apple and Google handle your sign-in under their own privacy policies. If our cloud service is enabled, the sign-in token from Apple or Google is sent to it to create your account; for Sign in with Apple we also keep a revocation token on our server so we can fully disconnect your account when you delete it. Google's sign-in software may collect certain information as described in Google's policies.
+Sign-in is required only for Co-Parenting. On your device, we store the cloud account ID and the provider's account ID, and keep session credentials in the Keychain. We may keep the most recent cloud account ID after sign-out so you can reauthenticate to delete it. The provider token goes to Supabase, which stores your cloud and provider identifiers and may retain provider-supplied account details such as a display name, email (including an Apple relay address) or profile image reference. We request no name or email scopes from Apple. For Apple sign-in, we send an authorization code to Apple and store the resulting refresh token on the server to revoke access when you delete the account. If a build offers Google sign-in, Google and its software also process your sign-in under Google's policies.
 
 3.5 Purchases
-Payments are processed entirely by Apple. We never see your card or payment details. The App learns only whether Blobo Pro is active and when it ends, using Apple's StoreKit on your device.
+Payments are processed entirely by Apple. We never see your card or payment details. StoreKit reports your purchases and Pro status to the app. For cloud Co-Parenting eligibility, the server verifies Apple purchase records, including product, transaction and original transaction identifiers, expiry or revocation, and notification identifiers. Purchases may be tied to your cloud account ID. For an earlier purchase, the app can send a signed StoreKit transaction to associate it with your account.
 
 3.6 Co-Parenting (only if you use it)
 If you host or join a shared blob, the following is stored on our cloud service (hosted by Supabase) and is linked to your sign-in ID:
 - the link between Host and Guest (their account identifiers) and its status;
-- the invite code and its expiry (the invite lookup record contains no personal data);
-- the shared blob's name, outfit, colors, coins and answer counts per person, streak and last-answered time;
+- the invite code and its expiry;
+- the shared blob's name, outfit, colors and language, plus coins earned and answers submitted for that link, its streak and last-answered time. Solo activity stays on the device;
 - the time and type of the last preset nudge;
-- the date the Host's Pro plan ends (so the Guest's device can work out access);
+- the Host's verified Pro status and expiry date, used to control access;
 - if you allow notifications, a push-notification device token so a friend's nudge can reach you;
-- short-lived technical records, such as your recent invite-code attempts (kept about 10 minutes to stop guessing).
-The Host and Guest can see shared blob and link information. The cloud service restricts user access to those records to the participants in the link.
+- technical records such as timestamps of invite-code attempts, which enforce a ten-minute rate limit.
+The Host can see the shared blob and link. A Guest sees limited status while a request is pending, and can fetch the shared blob once approved and the link is active.
 
 3.7 Diagnostics
 We do not include third-party analytics or crash-reporting software. If you choose to share analytics or crash data with app developers in your iOS settings, Apple may give us aggregated, non-identifying reports.
@@ -80,8 +80,8 @@ Apple, Google and Supabase may process data in countries outside your own. We ap
 8. HOW LONG WE KEEP DATA
 
 - On-device data stays until you delete it in the App or uninstall the App.
-- Uninstalling does not delete your cloud data. Use "Delete My Account & All Data" first.
-- Co-Parenting records stay while the link exists. A frozen link may be kept for up to 180 days, then may be deleted.
+- Uninstalling or choosing "Erase Local Data" leaves cloud data intact. Use "Delete Account" for cloud deletion.
+- Co-Parenting records may stay after a link ends, including shared contributions in a blob hosted by another account. Apple transaction and notification identifiers may be retained for purchase verification and replay prevention after the link to your deleted account is removed.
 - Invite code records expire within 30 minutes.
 - Support emails are kept for 12 months unless needed longer for legal reasons.
 
@@ -91,7 +91,7 @@ Depending on where you live, you may have the right to access, correct, delete, 
 
 California and other US states: you may have the right to know, delete and correct your personal information and to opt out of sale or sharing. We do not sell or share personal information for advertising. We will not discriminate against you for using your rights.
 
-Most data is on your device, so the fastest way to use your right to delete is Settings > "Delete My Account & All Data". For anything else, email mojammy11@gmail.com. We may need to verify your identity. You may use an authorized agent where the law allows.
+Most data is on your device, so the fastest way to use your right to delete is Settings > "Delete Account" for cloud data, or "Erase Local Data" for progress on this device. For anything else, email mojammy11@gmail.com. We may need to verify your identity. You may use an authorized agent where the law allows.
 
 10. CHILDREN
 
@@ -109,7 +109,7 @@ Your data is protected by your device's security and by encrypted connections to
 
 12. DELETING YOUR ACCOUNT AND DATA
 
-Open Settings > "Delete My Account & All Data". This deletes any cloud data first and then removes your blob, progress, consent record and sign-in from your device. The small "limited" Keychain flag (if any) is kept so the age check cannot be bypassed; it holds no personal information. If you have a cloud account, deletion removes your account and blobs you host from Supabase, ends links you joined as a Guest, and revokes Sign in with Apple access if we have a revocation token for your account. Deleting does not cancel an active subscription. Manage subscriptions in your Apple ID settings.
+In Settings, choose "Erase Local Data" to clear the device's blob, progress and consent record while keeping any cloud account. Choose "Delete Account" to delete your cloud account and hosted blobs, end guest links and revoke Apple sign-in access. If your session has expired or Apple access needs to be renewed, the app asks you to sign in again with the same account. The app clears its local data for account deletion after the server confirms deletion. The small "limited" Keychain flag is kept to enforce the age check. Deleting does not cancel a subscription. Manage subscriptions in your Apple ID settings.
 
 13. CHANGES TO THIS POLICY
 

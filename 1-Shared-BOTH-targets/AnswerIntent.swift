@@ -74,6 +74,10 @@ enum AnswerEngine {
                                     answeredAt: now, coinsEarned: earned,
                                     prompt: entry?.text ?? "", meaning: entry?.meaning ?? "")
             if slot != .mine, var t = s.slotState(slot) {
+                if slot == .together, t.linkID != nil, t.cloudOwnerID != nil {
+                    t.linkCoins = (t.linkCoins ?? 0) + earned
+                    t.linkAnswers = (t.linkAnswers ?? 0) + 1
+                }
                 t.answeredSlotID = slotID
                 t.lastAnsweredAt = now
                 t.feedback = feedback

@@ -18,20 +18,20 @@ BUILD / XCODE SETUP (YOU)
 [ ] New iOS App project (SwiftUI, iOS 17+) + Widget Extension target (include Configuration App Intent). Delete the
     template widget + App files. Only BlobApp.swift has @main (app), only BlobWidget.swift (widget).
 [ ] Capabilities: App Groups (BOTH targets), Sign in with Apple, Push Notifications (app).
-[ ] Set SharedConfig.appGroupID (SharedStore.swift) to your real group ID. ONE place.
+[ ] Set BLOBO_BUNDLE_ID and App Group in project.yml, then configure your team and profiles (START-HERE.md).
 [ ] Target membership
     WIDGET + APP: Theme, BlobView, Models, SharedStore, SM2, Vocab, Scheduling, RoomBackdrop, Catalog, AnswerIntent,
                   Resources/vocab_french.json, vocab_japanese.json, vocab_german.json, vocab_spanish_mx.json
-    WIDGET ONLY:  BlobWidget
+    WIDGET ONLY:  BlobWidget and its Resources/PrivacyInfo.xcprivacy
     APP ONLY:     BlobApp, AppState, OnboardingFlow, AccountAuth, StoreManager, PaywallView, SettingsView,
                   MainTabs, LivingRoomView, ShopView, PracticeView, Passport, ShareCardView, Snacks,
                   AddToHomeGuide, CoParenting, CoParentingService, CoParentingViews, SupabaseClient,
-                  BackendConfig, Push, Audio, Resources/terms.txt, privacy.txt, PrivacyInfo.xcprivacy
+                  BackendConfig, Push, Audio, Resources/terms.txt, privacy.txt, PrivacyInfo.xcprivacy, AppIcon
     TESTS:        CoreLogicTests (change `@testable import BlobApp` to your module name; the vocab JSONs must
                   also be in the test target's bundle for the Passport test)
-[ ] Build and fix compile errors. NOTHING HERE HAS BEEN COMPILED OR RUN. Expect a round of fixes.
+[ ] Run simulator CI and validate a signed Release archive with your Apple Developer team.
 [ ] Attach Resources/Blob.storekit to the scheme (or recreate the 3 products in Xcode's editor).
-[ ] Google Sign-In: Google Cloud project, iOS OAuth client, SPM GoogleSignIn-iOS, GIDClientID in Info.plist,
+[ ] Optional Google Sign-In (hidden unless SDK, client ID and callback scheme are configured): Google Cloud project, iOS OAuth client, SPM GoogleSignIn-iOS, GIDClientID in Info.plist,
     reversed client ID URL scheme. Replace the placeholder "G" icon with Google's official asset.
 
 ==================================================
@@ -41,11 +41,11 @@ BACKEND (YOU, ~30 min, see 5-Backend-later/README.md)
 [ ] Deploy the 5 edge functions and set the secrets and App Store V2 URLs per 5-Backend-later/README.md.
 [ ] Paste project URL + anon key into BackendConfig.swift. Until then Co-Parenting shows "not set up".
 [ ] Test: sign in (Apple, Google), create invite, join from a 2nd account, approve, play, nudge, host Pro lapse
-    (grace -> frozen -> renew), remove/leave, delete account (cloud rows gone, Apple token revoked).
+    (grace -> frozen -> renew), remove/leave, local erase, and delete account. Test expired sessions and
+    legacy Apple accounts missing a refresh token, including a reauthorization as the wrong account.
 [ ] Confirm Apple test delivery on both projects and test a Sandbox purchase made before sign-in,
     including renewal, refund, and duplicate deliveries.
 [ ] Free tier pauses after inactivity and has usage limits; monitor.
-[ ] Android: the backend is ready for it; the Android app itself is not built.
 [ ] Universal links so an invite opens the app directly (needs a domain + apple-app-site-association). Today the
     invite is a share message with the code.
 
