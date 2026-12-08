@@ -12,15 +12,18 @@ enum PaywallTrigger {
 
 struct RestorePurchasesButton: View {
     @Environment(StoreManager.self) private var store
+    @Environment(AppState.self) private var app
     @Binding var message: String?
     @State private var working = false
+    @State private var showSignIn = false
+    @State private var resumeRestore = false
 
     var body: some View {
         Button {
-            Task {
-                working = true
-                message = await store.restore().message
-                working = false
+            if app.purchaseAccount != nil || app.allowsDeviceOnlyPro {
+                restore()
+            } else {
+                showSignIn = true
             }
         } label: {
             HStack {
@@ -28,7 +31,24 @@ struct RestorePurchasesButton: View {
                 if working { ProgressView() }
             }
         }
-        .disabled(working)
+        .disabled(store.storeActionInProgress || working)
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            if resumeRestore {
+                resumeRestore = false
+                restore()
+            }
+        }) {
+            SignInSheet(forPurchase: true) { resumeRestore = true }
+        }
+    }
+
+    private func restore() {
+        guard !working else { return }
+        working = true
+        Task {
+            defer { working = false }
+            message = await store.restore().message
+        }
     }
 }
 
@@ -54,14 +74,14 @@ struct PaywallView: View {
             LightingBackdrop(time: time)
             ScrollView {
                 VStack(spacing: 18) {
-                    if app.purchaseAccount != nil || app.allowsDeviceOnlyPro {
-                        RestorePurchasesButton(message: $message)
-                            .buttonStyle(PillButtonStyle(fill: Theme.Palette.cream))
-                    }
+                    RestorePurchasesButton(message: $message)
+                        .buttonStyle(PillButtonStyle(fill: Theme.Palette.cream))
                     hero
                     if store.isPro { proActiveCard } else {
                         perks
                         plans
+                        fineprint
+                        legalLinks
                         if app.purchaseAccount != nil || app.allowsDeviceOnlyPro {
                             cta
                         } else {
@@ -69,8 +89,7 @@ struct PaywallView: View {
                                 .buttonStyle(PillButtonStyle(fill: Theme.Palette.honey))
                         }
                     }
-                    if !store.isPro { fineprint }
-                    legalLinks
+                    if store.isPro { legalLinks }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 56)
@@ -235,6 +254,7 @@ struct PaywallView: View {
                               lineWidth: isSelected ? 2 : 1))
         }
         .buttonStyle(.plain)
+        .disabled(store.storeActionInProgress)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(Theme.Motion.pop, value: isSelected)
     }
@@ -263,9 +283,9 @@ struct PaywallView: View {
     private var cta: some View {
         VStack(spacing: 6) {
             Button {
-                guard let p = store.product(selected) else { return }
+                guard !busy, let p = store.product(selected) else { return }
+                busy = true
                 Task {
-                    busy = true
                     let outcome = await store.purchase(p)
                     busy = false
                     switch outcome {
@@ -282,7 +302,7 @@ struct PaywallView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PillButtonStyle(fill: Theme.Palette.honey))
-            .disabled(busy || store.product(selected) == nil)
+            .disabled(busy || store.storeActionInProgress || store.loadStateIsUnavailable || store.product(selected) == nil)
 
             if let ctaSubline {
                 Text(ctaSubline).font(Theme.Typography.caption).opacity(0.75)
@@ -330,17 +350,16 @@ struct PaywallView: View {
     @ViewBuilder
     private var legalButtons: some View {
         Button { legal = .terms } label: {
-            Text("Terms of Service").frame(minHeight: 44)
+            Text("Terms of Use").frame(minHeight: 44)
         }
         Button { legal = .privacy } label: {
             Text("Privacy Policy").frame(minHeight: 44)
         }
     }
 
-    /// Draft copy; final wording is reviewed by an attorney (see TODO.txt).
     private var disclosure: String {
         guard let p = store.product(selected) else {
-            return "Subscriptions renew automatically until canceled. Manage or cancel anytime in your device's Apple ID subscription settings."
+            return "Monthly plans last one month and annual plans last one year. Subscriptions renew automatically until canceled. Manage or cancel in Settings > your name > Subscriptions."
         }
         if selected == .lifetime {
             return "Blobo Pro Lifetime is a one-time purchase of \(p.displayPrice), charged to your Apple ID at confirmation. It does not renew."

@@ -30,6 +30,12 @@ begin
     'public.record_apple_purchase(text,uuid,text,uuid,uuid,jsonb)', 'execute');
   assert not has_table_privilege('authenticated', 'public.host_entitlements', 'update');
 
+  assert not has_table_privilege('authenticated', 'public.apple_tokens', 'select');
+  assert has_table_privilege('service_role', 'public.apple_tokens', 'select');
+  assert has_table_privilege('service_role', 'public.apple_tokens', 'update');
+  assert has_table_privilege('service_role', 'public.account_deletion_receipts', 'select');
+  assert has_table_privilege('service_role', 'public.nudge_deliveries', 'select');
+
   -- A tokenless notification survives and its lineage can be associated only once.
   begin
     perform public.record_apple_purchase('Sandbox', receipt, '90001', null, null, '[{}]');

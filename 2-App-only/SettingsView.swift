@@ -60,7 +60,7 @@ struct SettingsView: View {
                         }
                         .onChange(of: askInterval) { _, new in
                             SharedStore.mutate { $0.askIntervalMinutes = new }
-                            WidgetCenter.shared.reloadAllTimelines()
+                            WidgetRefresh.request()
                         }
                     } else {
                         Button("Custom frequency (Pro)") { sheet = .paywall(.widgetFrequency) }
@@ -87,7 +87,7 @@ struct SettingsView: View {
                             LabeledContent("Second blob", value: "\(second.name) · \(second.language.displayName)")
                             Button("Remove second blob", role: .destructive) {
                                 SharedStore.mutate { $0.second = nil }
-                                WidgetCenter.shared.reloadAllTimelines()
+                                WidgetRefresh.request()
                                 shared = SharedStore.load()
                             }
                         } else {
@@ -110,6 +110,7 @@ struct SettingsView: View {
                 if app.socialFeaturesEnabled, let account = app.account {
                     Section("Account") {
                         LabeledContent("Signed in with", value: account.provider.displayName)
+                        if let name = account.displayName { LabeledContent("Name", value: name) }
                         Button("Sign out") {
                             Task {
                                 app.signOut()
@@ -141,7 +142,8 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(deleting) } }
+            .interactiveDismissDisabled(deleting)
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .paywall(let trigger): PaywallView(trigger: trigger)
@@ -159,7 +161,7 @@ struct SettingsView: View {
             .confirmationDialog("Erase local data?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase Local Data", role: .destructive) {
                     app.eraseEverything(keepCloudAccount: true)
-                    WidgetCenter.shared.reloadAllTimelines()
+                    WidgetRefresh.request()
                     dismiss()
                 }
                 Button("Cancel", role: .cancel) {}
@@ -184,7 +186,7 @@ struct SettingsView: View {
                                      outfit: language.outfits.first ?? .none, skinHex: 0xB8CDB2,
                                      mode: .detachedSolo)
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
         shared = SharedStore.load()
     }
 
@@ -195,7 +197,7 @@ struct SettingsView: View {
             defer { deleting = false }
             do {
                 try await AccountDeletion.delete(app: app, target: target)
-                WidgetCenter.shared.reloadAllTimelines()
+                WidgetRefresh.request()
                 dismiss()
             } catch BackendError.reauthenticate {
                 reauthorizeApple = target.provider == .apple

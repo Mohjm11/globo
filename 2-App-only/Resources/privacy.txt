@@ -1,5 +1,5 @@
 PRIVACY POLICY
-Version 2026-12-07.3   |   Effective: December 7, 2026
+Version 2026-12-07.4   |   Effective: December 7, 2026
 
 1. THE SHORT VERSION
 
@@ -17,7 +17,7 @@ Rabih Jammal, Lagos, Nigeria ("we", "us") is the controller of your personal dat
 3. WHAT WE COLLECT AND WHERE IT LIVES
 
 3.1 Solo play and widget data
-Your chosen language, your blob's name, outfit and colors, the words you have answered and your spaced-repetition schedule, coins, streak, widget settings and your Pro status as reported by the App Store. This is stored on your device, including a shared App Group container so the widget can work. The widget reads and updates this local store. It does not send data to our servers. The app syncs shared-blob activity only as described in section 3.6. Please don't use your real name as the blob's name.
+Your chosen language, your blob's name, outfit and colors, the words you have answered and your spaced-repetition schedule, coins, streak, widget settings and your Pro status as reported by the App Store. This is stored on your device, including a shared App Group container so the widget can work. The widget reads and updates this local store. It does not send data to our servers. The app syncs shared-blob activity only as described in section 3.6. Pending shared activity can stay on your device until you sign back into the same account. Please don't use your real name as the blob's name.
 
 3.2 Age information
 At the start you enter a birth month and year. We use them once to decide which experience to give you. We do not store the date. We store only the result ("full" or "limited"). We also read your device's region setting to apply the right minimum age (13, or 16 in the EEA and UK). Your first answer is kept so that re-entering a different age does not change it. We also read your App Store country, where available, and apply the stricter minimum age of the two. If you are placed in limited mode, we keep a small "limited" flag in your device's Keychain. It contains no personal information and can survive uninstalling the App, so that reinstalling does not bypass the age check.
@@ -26,7 +26,7 @@ At the start you enter a birth month and year. We use them once to decide which 
 When you accept our Terms and Privacy Policy, the App records the time, the versions you accepted, your age result, the app version and your region code. This is kept on your device so we can show what you agreed to.
 
 3.4 Sign-in (optional)
-Sign-in is required for Co-Parenting and for account-bound Pro purchases and restores. On your device, we store the cloud account ID and the provider's account ID, and keep session credentials in the Keychain. We may keep the most recent cloud account ID after sign-out so you can reauthenticate to delete it. The provider token goes to Supabase, which stores your cloud and provider identifiers and may retain provider-supplied account details such as a display name, email (including an Apple relay address) or profile image reference. We request no name or email scopes from Apple. For Apple sign-in, we send an authorization code to Apple and store the resulting refresh token on the server to revoke access when you delete the account. If a build offers Google sign-in, Google and its software also process your sign-in under Google's policies.
+Sign-in is required for Co-Parenting and for account-bound Pro purchases and restores. On your device, we store the cloud account ID and the provider's account ID, and keep session credentials in the Keychain. We may keep the most recent cloud account ID after sign-out so you can reauthenticate to delete it. The provider token goes to Supabase, which stores your cloud and provider identifiers and may retain provider-supplied account details such as a display name, email (including an Apple relay address) or profile image reference. We request a display name from Apple. If Apple provides one, it stays on this device. Apple lets you share your email or use Hide My Email. Blobo uses the verified account ID for sign-in either way and does not save your email on this device. For Apple sign-in, we send an authorization code to Apple and store the resulting refresh token on the server to revoke access when you delete the account. If a build offers Google sign-in, Google and its software also process your sign-in under Google's policies.
 
 3.5 Purchases
 Payments are processed entirely by Apple. We never see your card or payment details. StoreKit reports your purchases and Pro status to the app. For account-bound Pro and Co-Parenting eligibility, the server verifies Apple purchase records, including product, transaction and original transaction identifiers, expiry or revocation, and notification identifiers. Purchases may be tied to your cloud account ID. For an earlier purchase, the app can send a signed StoreKit transaction to associate it with your account.

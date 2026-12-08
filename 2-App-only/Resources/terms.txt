@@ -1,11 +1,11 @@
-TERMS OF SERVICE
-Version 2026-12-07.2   |   Effective: December 7, 2026
+TERMS OF USE
+Version 2026-12-07.3   |   Effective: December 7, 2026
 
 Plain-English summary (not part of the legal terms): Blobo is a language-learning app with a cute character that lives on your home screen. Using it is optional and mostly free. You can upgrade to Blobo Pro. Pro includes a "Friend Pass" so one friend can co-parent a blob with you at no cost. Please be kind, be honest about your age, and remember the vocabulary is for fun and learning, not professional translation.
 
 1. WHO WE ARE AND WHAT THESE TERMS COVER
 
-These Terms of Service ("Terms") are an agreement between you and Rabih Jammal, Lagos, Nigeria ("we", "us", "our"). They cover your use of Blobo (the "App"), including the home screen widget, Blobo Pro, Co-Parenting Mode and related features (together, the "Service").
+These Terms of Use ("Terms") are an agreement between you and Rabih Jammal, Lagos, Nigeria ("we", "us", "our"). They cover your use of Blobo (the "App"), including the home screen widget, Blobo Pro, Co-Parenting Mode and related features (together, the "Service").
 
 By tapping "I agree" or by using the Service, you accept these Terms and our Privacy Policy. If you do not agree, please do not use the App.
 
@@ -37,7 +37,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 5.1 Purchases are made through the Apple App Store and are charged to your Apple ID. Apple's terms apply to payment, billing and refunds. Prices and plan lengths are shown in the App before you buy.
 
-5.2 Auto-renewal. Monthly and Annual plans renew automatically at the applicable price unless you cancel at least 24 hours before the end of the current period. Your Apple ID is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your device's Settings > your name > Subscriptions. Deleting the App does not cancel a subscription.
+5.2 Auto-renewal. Monthly plans last one month and Annual plans last one year. Each renews automatically at the applicable price unless you cancel at least 24 hours before the end of the current period. Your Apple ID is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your device's Settings > your name > Subscriptions. You can also manage your subscription at https://apps.apple.com/account/subscriptions. Deleting the App or your Blobo account does not cancel a subscription.
 
 5.3 Free trial. If a free trial is offered, it is available once per Apple ID, may only be offered to new subscribers, and any unused part is forfeited when you purchase a subscription. When the trial ends you are charged the plan price unless you cancel at least 24 hours before it ends.
 
@@ -47,7 +47,7 @@ By tapping "I agree" or by using the Service, you accept these Terms and our Pri
 
 5.6 Refunds. Apple handles refund requests for App Store purchases (reportaproblem.apple.com). We cannot issue refunds ourselves. Your statutory rights are not affected.
 
-5.7 Restore Purchases is available on the paywall and in Settings.
+5.7 Select Restore Purchases on the paywall or in Settings. Use the same Apple ID that made the purchase and, for account-bound purchases, sign in to the same Blobo account.
 
 5.8 Features may change over time. We will not remove a core Pro feature during a period you have already paid for without a fair remedy.
 

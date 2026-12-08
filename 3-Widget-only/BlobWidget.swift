@@ -99,7 +99,7 @@ enum TimelineBuilder {
         guard let slot = SlotScheduler.current(at: date, state: state, isPro: isPro) else {
             return .resting(next: SlotScheduler.nextStart(after: date, state: state, isPro: isPro))
         }
-        if c.answeredSlotID == slot.id {
+        if c.answeredSlotID.map({ $0 >= slot.id }) == true {
             return .resting(next: SlotScheduler.nextStart(after: date, state: state, isPro: isPro))
         }
         guard let q = QuestionEngine.question(slot: slot, language: language, state: state) else {
@@ -109,7 +109,11 @@ enum TimelineBuilder {
     }
 
     static func entries(now: Date, theme: WidgetTheme, choice: BlobChoice, proUntil: Date?) -> [BlobEntry] {
-        let state = SharedStore.load()
+        let (state, health) = SharedStore.snapshot()
+        if health != .ready {
+            return [BlobEntry(date: now, theme: theme, choice: choice, state: state, isPro: false,
+                              phase: .message("Open Blobo to check your saved progress."))]
+        }
         let isPro = proUntil.map { now < $0 } ?? false
         let c = context(state, choice, isPro: isPro, at: now)
 
@@ -130,9 +134,11 @@ enum TimelineBuilder {
         }
         if let expiry = state.slotState(choice)?.accessUntil,
            expiry > now, expiry <= now.addingTimeInterval(86_400) { checkpoints.insert(expiry) }
-        return checkpoints.sorted().map { date in
+        var displayState = state
+        displayState.cards.removeAll()
+        return checkpoints.sorted().prefix(16).map { date in
             let proAtDate = proUntil.map { date < $0 } ?? false
-            return BlobEntry(date: date, theme: theme, choice: choice, state: state, isPro: proAtDate,
+            return BlobEntry(date: date, theme: theme, choice: choice, state: displayState, isPro: proAtDate,
                              phase: phase(at: date, state: state, isPro: proAtDate, choice: choice))
         }
     }
@@ -163,8 +169,10 @@ struct BlobProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: BlobWidgetConfigIntent, in context: Context) async -> Timeline<BlobEntry> {
         let expiry = await WidgetPurchaseAccess.validUntil()
-        return Timeline(entries: TimelineBuilder.entries(now: .now, theme: configuration.theme, choice: configuration.blob, proUntil: expiry),
-                 policy: .atEnd)
+        let now = Date.now
+        let entries = TimelineBuilder.entries(now: now, theme: configuration.theme, choice: configuration.blob, proUntil: expiry)
+        let nextRequest = max(entries.last?.date ?? now, now.addingTimeInterval(15 * 60))
+        return Timeline(entries: entries, policy: .after(nextRequest))
     }
 }
 
@@ -382,7 +390,7 @@ struct BlobWidgetView: View {
 // MARK: - Widget + bundle
 
 struct BlobWidget: Widget {
-    static let kind = "BlobWidget"
+    static let kind = SharedConfig.widgetKind
 
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: Self.kind, intent: BlobWidgetConfigIntent.self,

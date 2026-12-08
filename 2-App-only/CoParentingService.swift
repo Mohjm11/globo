@@ -18,7 +18,7 @@ enum CoParentingError: Error, LocalizedError, Equatable {
         if let b = error as? BackendError {
             switch b {
             case .notConfigured: self = .notConfigured
-            case .notSignedIn, .reauthenticate: self = .notSignedIn
+            case .notSignedIn, .reauthenticate, .refreshRejected: self = .notSignedIn
             case .appleReauthorization, .accountMismatch: self = .other(b.localizedDescription)
             case .network(let m): self = .other(m)
             case .server(let m): self = Self.from(message: m)
@@ -26,7 +26,7 @@ enum CoParentingError: Error, LocalizedError, Equatable {
         } else if let c = error as? CoParentingError {
             self = c
         } else {
-            self = .other(error.localizedDescription)
+            self = .other("The cloud request couldn’t be completed. Try again.")
         }
     }
 
@@ -41,7 +41,7 @@ enum CoParentingError: Error, LocalizedError, Equatable {
             ("nudge_recorded_push_pending", .other("Your nudge was recorded. Tap the same nudge again to retry the notification.")),
             ("not_found", .notFound), ("not_signed_in", .notSignedIn),
         ]
-        return table.first { m.contains($0.0) }?.1 ?? .other(m)
+        return table.first { m == $0.0 || m == "ERROR: \($0.0)" }?.1 ?? .other(m)
     }
 
     var errorDescription: String? {
@@ -195,7 +195,7 @@ protocol CoParentingService {
     func removeGuest(linkID: UUID) async throws
     func leave(linkID: UUID) async throws
     func merge(linkID: UUID, record: SharedBlobRecord, userID: String) async throws -> SharedBlobRecord
-    func sendNudge(linkID: UUID, kind: NudgeKind) async throws
+    func sendNudge(linkID: UUID, kind: NudgeKind, requestID: UUID) async throws
 }
 
 struct SupabaseCoParentingService: CoParentingService {
@@ -244,8 +244,8 @@ struct SupabaseCoParentingService: CoParentingService {
         return row.domain(blobID: record.blobID)
     }
 
-    func sendNudge(linkID: UUID, kind: NudgeKind) async throws {
-        try await api.invoke("nudge", ["link_id": id(linkID), "kind": kind.rawValue])
+    func sendNudge(linkID: UUID, kind: NudgeKind, requestID: UUID) async throws {
+        try await api.invoke("nudge", ["link_id": id(linkID), "kind": kind.rawValue, "request_id": id(requestID)])
     }
 }
 
@@ -259,7 +259,9 @@ final class CoParentingStore {
     private(set) var link: CoParentLink?
     private(set) var blob: SharedBlobRecord?
     private(set) var role: Role?
-    private(set) var isBusy = false
+    private(set) var isPerformingAction = false
+    private var isRefreshing = false
+    var isBusy: Bool { isPerformingAction || isRefreshing }
     var errorMessage: String?
     /// Set when a partner's nudge arrives; the UI shows it once.
     var incomingNudge: NudgeKind?
@@ -268,6 +270,7 @@ final class CoParentingStore {
     @ObservationIgnored private var myID = ""
     @ObservationIgnored private var identityGeneration = UUID()
     @ObservationIgnored private var refreshRequest = UUID()
+    @ObservationIgnored private var pendingNudge: (link: UUID, kind: NudgeKind, request: UUID, sentAt: Date)?
 
     func resetIdentity(_ account: AuthAccount?) {
         identityGeneration = UUID()
@@ -276,16 +279,24 @@ final class CoParentingStore {
         widgetAccessUntil = nil
         blob = nil
         role = nil
-        isBusy = false
+        isPerformingAction = false
+        isRefreshing = false
         errorMessage = nil
         incomingNudge = nil
+        pendingNudge = nil
         SharedStore.mutate { state in
             if let snapshot = state.together, snapshot.mode != .detachedSolo,
                myID.isEmpty || snapshot.cloudOwnerID != myID {
+                if let linkID = snapshot.linkID, let ownerID = snapshot.cloudOwnerID,
+                   let answers = snapshot.linkAnswers, answers > 0 {
+                    state.pendingLinkActivity = PendingLinkActivity(linkID: linkID, ownerID: ownerID,
+                                                                   coins: snapshot.linkCoins ?? 0, answers: answers,
+                                                                   answeredSlotID: snapshot.answeredSlotID)
+                }
                 state.together = nil
             }
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 
     private func isCurrent(_ generation: UUID) -> Bool {
@@ -312,8 +323,8 @@ final class CoParentingStore {
         let generation = identityGeneration
         let request = UUID()
         refreshRequest = request
-        isBusy = true
-        defer { if generation == identityGeneration && refreshRequest == request { isBusy = false } }
+        isRefreshing = true
+        defer { if generation == identityGeneration && refreshRequest == request { isRefreshing = false } }
         await SupabaseClient.$expectedUserID.withValue(id) {
             do {
                 let current = try await service.currentLink()
@@ -344,6 +355,9 @@ final class CoParentingStore {
             r.streak = max(r.streak, t.streak)
             r.lastActiveDay = t.lastActiveDay ?? r.lastActiveDay
             r.lastAnsweredAt = t.lastAnsweredAt ?? r.lastAnsweredAt
+        } else if let pending = state.pendingLinkActivity, pending.linkID == linkID, pending.ownerID == myID {
+            r.coinsByUser[myID] = pending.coins
+            r.answeredByUser[myID] = pending.answers
         }
         r.appearanceUpdatedAt = .distantPast
         return r
@@ -361,7 +375,7 @@ final class CoParentingStore {
                 t.note = "This shared blob ended. Open Blobo to keep a copy."
                 s.together = t
             }
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetRefresh.request()
             return
         }
         let status = CoParenting.serverStatus(of: link)
@@ -385,7 +399,7 @@ final class CoParentingStore {
             SharedStore.mutate { state in
                 if state.together?.linkID != link.id { state.together = nil }
             }
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetRefresh.request()
             return
         }
 
@@ -405,6 +419,11 @@ final class CoParentingStore {
             if let blob {
                 t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)
                 t.linkAnswers = max(t.linkAnswers ?? 0, blob.deviceAnswers ?? 0)
+                if mode == .active, let pending = s.pendingLinkActivity,
+                   pending.linkID == link.id, pending.ownerID == myID {
+                    t.answeredSlotID = [t.answeredSlotID, pending.answeredSlotID].compactMap { $0 }.max()
+                    s.pendingLinkActivity = nil
+                }
                 t.language = blob.language
                 t.name = blob.name
                 t.outfit = blob.outfit
@@ -423,16 +442,16 @@ final class CoParentingStore {
             t.note = note
             s.together = t
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 
     // MARK: Actions
 
     private func run(_ work: (UUID) async throws -> Void) async {
-        guard let id = UUID(uuidString: myID) else { return }
+        guard !isPerformingAction, let id = UUID(uuidString: myID) else { return }
         let generation = identityGeneration
-        isBusy = true
-        defer { if generation == identityGeneration { isBusy = false } }
+        isPerformingAction = true
+        defer { if generation == identityGeneration { isPerformingAction = false } }
         await SupabaseClient.$expectedUserID.withValue(id) {
             do { try await work(generation) } catch {
                 if isCurrent(generation) { errorMessage = CoParentingError(error).errorDescription }
@@ -500,7 +519,23 @@ final class CoParentingStore {
 
     func sendNudge(_ kind: NudgeKind) async {
         guard let link else { return }
-        await run { _ in try await service.sendNudge(linkID: link.id, kind: kind) }
+        await run { generation in
+            let request: UUID
+            if let pendingNudge, pendingNudge.link == link.id, pendingNudge.kind == kind,
+               Date.now.timeIntervalSince(pendingNudge.sentAt) < 4 * 3600 {
+                request = pendingNudge.request
+            } else {
+                request = UUID()
+                pendingNudge = (link.id, kind, request, .now)
+            }
+            do {
+                try await service.sendNudge(linkID: link.id, kind: kind, requestID: request)
+                if isCurrent(generation) { pendingNudge = nil }
+            } catch where CoParentingError(error) == .nudgeCooldown {
+                if isCurrent(generation) { pendingNudge = nil }
+                throw error
+            }
+        }
     }
 
     /// Dress the shared blob (either parent). Uses the newest-write-wins appearance rule.
@@ -534,11 +569,11 @@ final class CoParentingStore {
             s.keptCopy = t
             s.together = nil
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 
     func discardTogether() {
         SharedStore.mutate { $0.together = nil }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 }

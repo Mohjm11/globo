@@ -85,16 +85,16 @@ enum SpeedFeedEngine {
     @discardableResult
     static func finish(score: Int, isPro: Bool, now: Date = .now, calendar: Calendar = .current) -> Int {
         var earned = 0
-        SharedStore.mutate { s in
+        guard SharedStore.mutate({ s in
             let today = calendar.startOfDay(for: now)
             let lastRewardDay = s.speedFeedDay ?? .distantPast
             guard today >= lastRewardDay else { return }
             if today > lastRewardDay { s.speedFeedDay = today; s.speedFeedPlaysToday = 0 }
             earned = reward(score: score, isPro: isPro, playsToday: s.speedFeedPlaysToday)
-            s.speedFeedPlaysToday += 1
+            s.speedFeedPlaysToday = SharedState.add(1, to: s.speedFeedPlaysToday)
             s.earn(earned)
-        }
-        WidgetCenter.shared.reloadAllTimelines()
+        }) != nil else { return 0 }
+        WidgetRefresh.request()
         return earned
     }
 }

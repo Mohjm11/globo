@@ -43,7 +43,11 @@ final class VocabLibrary {
         guard let file = language.vocabFile,
               let url = Bundle(for: VocabBundleToken.self).url(forResource: file, withExtension: "json")
                         ?? Bundle.main.url(forResource: file, withExtension: "json"),
-              let data = try? Data(contentsOf: url),
+              let fileHandle = try? FileHandle(forReadingFrom: url)
+        else { return [] }
+        defer { try? fileHandle.close() }
+        let limit = 256 * 1024
+        guard let data = try? fileHandle.read(upToCount: limit + 1), data.count <= limit,
               let list = try? JSONDecoder().decode([VocabEntry].self, from: data)
         else { return [] }
         cache[language] = list

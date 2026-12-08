@@ -49,24 +49,28 @@ enum SM2 {
     static let wrongQuality = 1
     /// Missed cards come back within the day instead of waiting for tomorrow.
     static let relearnDelay: TimeInterval = 60 * 60
+    private static let maximumIntervalDays = 36_500
 
     static func review(_ card: inout CardState, correct: Bool, now: Date = .now,
                        calendar: Calendar = .current) {
         let q = Double(correct ? correctQuality : wrongQuality)
+        card.ease = card.ease.isFinite ? min(5, max(1.3, card.ease)) : 2.5
 
         if correct {
             switch card.repetitions {
             case 0: card.intervalDays = 1
             case 1: card.intervalDays = 6
-            default: card.intervalDays = max(1, Int((Double(card.intervalDays) * card.ease).rounded()))
+            default:
+                let interval = (Double(card.intervalDays) * card.ease).rounded()
+                card.intervalDays = Int(min(Double(maximumIntervalDays), max(1, interval)))
             }
-            card.repetitions += 1
-            card.correctCount += 1
+            card.repetitions = SharedState.add(1, to: card.repetitions)
+            card.correctCount = SharedState.add(1, to: card.correctCount)
             card.due = calendar.date(byAdding: .day, value: card.intervalDays, to: now) ?? now
         } else {
             card.repetitions = 0
             card.intervalDays = 1
-            card.lapses += 1
+            card.lapses = SharedState.add(1, to: card.lapses)
             card.due = now.addingTimeInterval(relearnDelay)
         }
 

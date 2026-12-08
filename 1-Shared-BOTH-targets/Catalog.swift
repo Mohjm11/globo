@@ -116,12 +116,15 @@ enum ShopEngine {
     }
 
     // Persisting wrappers (app UI)
-    static func buy(_ item: ShopItem, isPro: Bool) -> Result<Void, ShopError> {
+    static func buyAndEquip(_ item: ShopItem, isPro: Bool) -> Result<Void, ShopError> {
         var result: Result<Void, ShopError> = .failure(.alreadyOwned)
-        guard SharedStore.mutate({ result = buy(item, state: &$0, isPro: isPro) }) != nil else {
+        guard SharedStore.mutate({ state in
+            result = buy(item, state: &state, isPro: isPro)
+            if case .success = result { equip(item, state: &state, isPro: isPro) }
+        }) != nil else {
             return .failure(.storageUnavailable)
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        if case .success = result { WidgetRefresh.request() }
         return result
     }
 
@@ -129,7 +132,7 @@ enum ShopEngine {
     static func equip(_ item: ShopItem, isPro: Bool) -> Bool {
         var ok = false
         guard SharedStore.mutate({ ok = equip(item, state: &$0, isPro: isPro) }) != nil else { return false }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
         return ok
     }
 }

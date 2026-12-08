@@ -11,8 +11,8 @@ import Security
 // MARK: - Legal versions (bump to force re-consent)
 
 enum LegalVersion {
-    static let terms = "2026-12-07.2"
-    static let privacy = "2026-12-07.3"
+    static let terms = "2026-12-07.3"
+    static let privacy = "2026-12-07.4"
 }
 
 // MARK: - Age policy
@@ -104,13 +104,24 @@ struct ConsentRecord: Codable, Identifiable {
 
 enum AuthProvider: String, Codable { case apple, google }
 
-/// Minimal identity: provider + stable ID only. No name/email stored (data minimization).
+/// Local account identity. An optional Apple display name stays on this device.
 struct AuthAccount: Codable {
     let provider: AuthProvider
     let userID: String          // Supabase user UUID when the cloud is configured, else the provider ID
     let signedInAt: Date
     var cloudID: UUID? { UUID(uuidString: userID) }
     var providerUserID: String? = nil   // Apple/Google's own ID (used to check Apple credential state)
+    var displayName: String? = nil
+
+    func preservingDisplayName(from previous: AuthAccount?) -> AuthAccount {
+        var updated = self
+        let existing = previous?.userID == userID ? previous?.displayName : nil
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = existing?.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.displayName = [name, saved].compactMap { $0 }.first { !$0.isEmpty }.map { String($0.prefix(100)) }
+        return updated
+    }
+
 }
 
 /// Tolerant decoding: new fields never wipe an existing user's saved state.
@@ -208,16 +219,19 @@ final class AppState {
         save()
     }
 
-    func completeOnboarding(profile: BlobProfile) {
+    @discardableResult
+    func completeOnboarding(profile: BlobProfile, recoverCorruption: Bool = false) -> Bool {
+        guard SharedStore.syncProfile(profile, recoverCorruption: recoverCorruption) else { return false }
         self.profile = profile
         onboardingComplete = true
         save()
-        SharedStore.syncProfile(profile)   // widget reads blob + language from here
+        return true
     }
 
     // MARK: Account (lazy: only requested for Co-Parenting)
 
     func signIn(_ account: AuthAccount) {
+        let account = account.preservingDisplayName(from: self.account ?? cloudAccount)
         self.account = account
         if account.cloudID != nil { rememberCloudAccount(account) }
         cloudIdentityDidChange?(account)

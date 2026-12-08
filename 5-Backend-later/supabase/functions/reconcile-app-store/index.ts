@@ -1,20 +1,16 @@
-import { cors, json, requireUser } from "../_shared/common.ts";
+import { serveJSON, json, requireUser } from "../_shared/common.ts";
 import {
-  appStore, currentLineage, isInvalidPayload, normalize, record, InvalidApplePayload,
+  appStore, currentLineage, isInvalidPayload, normalize, record, signedField,
 } from "../_shared/app-store.ts";
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+Deno.serve(serveJSON(65_536, async (req, body) => {
 
   let store;
   let proof;
   let userId: string;
   try {
     userId = (await requireUser(req)).id.toLowerCase();
-    const body = await req.json().catch(() => null);
-    const signed = body?.signedTransaction;
-    if (typeof signed !== "string" || !signed || signed.length > 48_000) throw new InvalidApplePayload();
+    const signed = signedField(body, "signedTransaction");
     if (body.userId !== userId) return json({ error: "account_changed" }, 409);
     store = appStore();
     proof = normalize(store, await store.proofVerifier.verifyAndDecodeTransaction(signed));
@@ -25,7 +21,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof Response) return error;
     if (isInvalidPayload(error)) return json({ error: "invalid_apple_payload" }, 400);
-    console.error("App Store proof verification failed", error instanceof Error ? error.message : "unknown error");
+    console.error("App Store proof verification failed");
     return json({ error: "reconciliation_unavailable" }, 503);
   }
 
@@ -38,7 +34,7 @@ Deno.serve(async (req) => {
     if (result === "purchase_already_linked") return json({ error: result }, 409);
     return json({ ok: true });
   } catch (error) {
-    console.error("App Store reconciliation failed", error instanceof Error ? error.message : "unknown error");
+    console.error("App Store reconciliation failed");
     return json({ error: "reconciliation_unavailable" }, 503);
   }
-});
+}));

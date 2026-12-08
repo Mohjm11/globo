@@ -213,6 +213,9 @@ create table if not exists public.nudges (
   kind text not null,
   created_at timestamptz not null default now()
 );
+alter table public.nudges add column if not exists request_id uuid;
+create unique index if not exists nudges_sender_request on public.nudges(sender_id, request_id)
+  where request_id is not null;
 create index if not exists nudges_sender_cooldown on public.nudges(link_id, sender_id, created_at desc);
 create index if not exists nudges_account_cooldown on public.nudges(sender_id, created_at desc);
 
@@ -259,6 +262,15 @@ alter table public.link_memberships enable row level security;
 alter table public.link_device_activity enable row level security;
 revoke all on public.link_memberships, public.link_device_activity from public, anon, authenticated;
 
+-- One short lease per account around Apple's external revocation call.
+create table if not exists public.account_deletion_leases (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  lease_id uuid not null,
+  expires_at timestamptz not null
+);
+alter table public.account_deletion_leases enable row level security;
+revoke all on public.account_deletion_leases from public, anon, authenticated;
+
 -- Short-lived confirmation survives auth.users deletion and a lost HTTP response.
 create table if not exists public.account_deletion_receipts (
   id uuid primary key,
@@ -282,6 +294,10 @@ alter table public.apple_purchase_lineages enable row level security;
 alter table public.apple_transactions enable row level security;
 alter table public.apple_notifications enable row level security;
 alter table public.host_entitlements enable row level security;
+
+revoke all on public.apple_tokens from public, anon, authenticated;
+grant select, update on public.apple_tokens to service_role;
+grant select on public.account_deletion_receipts, public.nudge_deliveries to service_role;
 
 revoke all on public.apple_purchase_lineages, public.apple_transactions,
   public.apple_notifications, public.host_entitlements, public.redeem_attempts from public, anon, authenticated;
@@ -432,6 +448,35 @@ begin
   insert into public.account_deletion_receipts (id, target_id) values (p_receipt, p_target)
     on conflict (id) do nothing;
   return exists (select 1 from public.account_deletion_receipts where id = p_receipt and target_id = p_target);
+end $$;
+
+create or replace function public.claim_account_deletion(p_target uuid, p_lease uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from auth.users where id = p_target for update;
+  if not found then return false; end if;
+  insert into public.account_deletion_leases as current_lease (user_id, lease_id, expires_at)
+    values (p_target, p_lease, clock_timestamp() + interval '60 seconds')
+    on conflict (user_id) do update set lease_id = excluded.lease_id, expires_at = excluded.expires_at
+      where current_lease.expires_at <= clock_timestamp();
+  return found;
+end $$;
+
+create or replace function public.release_account_deletion(p_target uuid, p_lease uuid) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.account_deletion_leases where user_id = p_target and lease_id = p_lease;
+$$;
+
+create or replace function public.store_apple_refresh_token(p_user uuid, p_token text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from auth.users where id = p_user for update;
+  if not found or exists (select 1 from public.account_deletion_leases
+    where user_id = p_user and expires_at > clock_timestamp()) then return false; end if;
+  insert into public.apple_tokens (user_id, refresh_token)
+    values (p_user, p_token)
+    on conflict (user_id) do update set refresh_token = excluded.refresh_token, revoked_at = null;
+  return true;
 end $$;
 
 -- Auth identities are provider-verified. User metadata and client installation IDs
@@ -743,6 +788,9 @@ begin
     on conflict do nothing;
 
   -- Expected failures return normally so the attempt survives the RPC transaction.
+  if p_code is null or p_code !~ '^[0-9]{6}$' then
+    return jsonb_build_object('error', 'invalid_code');
+  end if;
   select * into l from public.co_parent_links where invite_code = p_code for update;
   if not found or coalesce(l.revoked_at, l.guest_left_at, l.host_deleted_at, l.expired_at) is not null then
     return jsonb_build_object('error', 'invalid_code');
@@ -770,20 +818,23 @@ end $$;
 
 create or replace function public.approve_guest(p_link uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare uid uuid := auth.uid();
+declare uid uuid := auth.uid(); l public.co_parent_links;
 begin
   if uid is null then raise exception 'not_signed_in'; end if;
-  -- Serialize with purchase updates, then use wall time after taking the lock.
+  -- Match purchase updates' lock order. Check eligibility after taking the row lock.
   perform pg_advisory_xact_lock(hashtextextended('host-entitlement:' || uid::text, 0));
-  update public.co_parent_links set guest_approved_at = clock_timestamp()
-   where id = p_link and host_id = uid and guest_id is not null and guest_approved_at is null
-     and public.link_status(co_parent_links) = 'awaiting_approval'
-     and guest_requested_at + interval '168 hours' > clock_timestamp()
-     and exists (
-       select 1 from public.host_entitlements e where e.user_id = uid
-         and (e.lifetime or e.valid_until > clock_timestamp())
-     );
-  if not found then raise exception 'not_found'; end if;
+  select * into l from public.co_parent_links where id = p_link and host_id = uid for update;
+  if not found or l.guest_id is null then raise exception 'not_found'; end if;
+  if l.guest_approved_at is not null and public.link_status(l) in ('active', 'grace', 'frozen') then
+    return;
+  end if;
+  if public.link_status(l) <> 'awaiting_approval'
+    or l.guest_requested_at + interval '168 hours' <= clock_timestamp()
+    or not exists (select 1 from public.host_entitlements e where e.user_id = uid
+                   and (e.lifetime or e.valid_until > clock_timestamp())) then
+    raise exception 'not_found';
+  end if;
+  update public.co_parent_links set guest_approved_at = clock_timestamp() where id = l.id;
 end $$;
 
 create or replace function public.decline_guest(p_link uuid) returns void
@@ -822,6 +873,9 @@ declare uid uuid := auth.uid(); l public.co_parent_links; b public.shared_blobs;
   coin_delta bigint; answer_delta bigint; member_answers bigint; answer_limit bigint;
   event_time timestamptz; event_day date;
 begin
+  -- Deletion takes the auth row before removing links and installation activity.
+  perform 1 from auth.users where id = uid for key share;
+  if not found then raise exception 'not_signed_in'; end if;
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
   if not found then raise exception 'not_found'; end if;
   if public.link_status(l) <> 'active' then raise exception 'not_active'; end if;
@@ -896,7 +950,7 @@ end $$;
 
 -- Transactionally record the in-app nudge, sender cooldown, and per-device outbox.
 drop function if exists public.send_nudge(uuid, text);
-create function public.send_nudge(p_link uuid, p_kind text) returns uuid
+create or replace function public.send_nudge(p_link uuid, p_kind text, p_request uuid default null) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); l public.co_parent_links; event public.nudges; recipient uuid; buckets bytea[];
 begin
@@ -904,15 +958,27 @@ begin
   if p_kind is null or p_kind not in ('missesYou', 'cheer', 'wakeUp', 'proud') then
     raise exception 'bad_kind';
   end if;
+  -- Acquire both participant rows before the link so a recipient deletion
+  -- cannot hold an auth row while waiting for the nudge's link lock.
+  select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id);
+  if not found then raise exception 'not_found'; end if;
+  perform id from auth.users where id in (l.host_id, l.guest_id) order by id for key share;
   buckets := public.lock_abuse_buckets(uid, 'nudge');
   select * into l from public.co_parent_links where id = p_link and uid in (host_id, guest_id) for update;
   if not found then raise exception 'not_found'; end if;
   if public.link_status(l) <> 'active' then raise exception 'not_active'; end if;
+  if p_request is not null then
+    select * into event from public.nudges where sender_id = uid and request_id = p_request;
+    if found then
+      if event.link_id = p_link and event.kind = p_kind then return event.id; end if;
+      raise exception 'invalid_nudge_request';
+    end if;
+  end if;
   recipient := case when uid = l.host_id then l.guest_id else l.host_id end;
   select * into event from public.nudges where sender_id = uid
     and created_at > clock_timestamp() - interval '4 hours' order by created_at desc limit 1;
   if found then
-    if event.link_id = p_link and event.kind = p_kind and exists (select 1 from public.nudge_deliveries
+    if p_request is null and event.link_id = p_link and event.kind = p_kind and exists (select 1 from public.nudge_deliveries
        where nudge_id = event.id and finished_at is null) then return event.id; end if;
     raise exception 'nudge_cooldown';
   end if;
@@ -920,8 +986,8 @@ begin
     and bucket = any(buckets) and expires_at > clock_timestamp()) then
     raise exception 'nudge_cooldown';
   end if;
-  insert into public.nudges (link_id, sender_id, recipient_id, kind, created_at)
-    values (p_link, uid, recipient, p_kind, clock_timestamp()) returning * into event;
+  insert into public.nudges (link_id, sender_id, recipient_id, kind, created_at, request_id)
+    values (p_link, uid, recipient, p_kind, clock_timestamp(), p_request) returning * into event;
   insert into public.abuse_windows (kind, bucket, expires_at)
     select 'nudge', bucket, event.created_at + interval '4 hours' from unnest(buckets) as b(bucket);
   insert into public.nudge_deliveries (nudge_id, environment, token, installation_id)
@@ -1021,13 +1087,18 @@ grant execute on function
   public.redeem_invite(text), public.approve_guest(uuid), public.decline_guest(uuid),
   public.remove_guest(uuid), public.leave_link(uuid),
   public.can_read_shared_blob(uuid), public.current_guest_link(), public.current_host_link(),
-  public.merge_link_activity(uuid, uuid, jsonb), public.send_nudge(uuid, text), public.register_device_token(text, text, uuid),
+  public.merge_link_activity(uuid, uuid, jsonb), public.send_nudge(uuid, text, uuid), public.register_device_token(text, text, uuid),
   public.unregister_device_token(uuid), public.current_purchase_coverage()
   to authenticated;
 
 revoke execute on function public.abuse_buckets(uuid), public.lock_abuse_buckets(uuid, text),
   public.prune_abuse_windows() from authenticated;
 grant execute on function public.prune_abuse_windows() to service_role;
+
+revoke execute on function public.claim_account_deletion(uuid, uuid),
+  public.release_account_deletion(uuid, uuid), public.store_apple_refresh_token(uuid, text) from authenticated;
+grant execute on function public.claim_account_deletion(uuid, uuid),
+  public.release_account_deletion(uuid, uuid), public.store_apple_refresh_token(uuid, text) to service_role;
 
 revoke execute on function public.prepare_account_deletion(uuid, uuid), public.end_expired_links(uuid), public.sync_link_membership(),
   public.end_guest_links_on_delete(), public.refresh_host_entitlement(uuid),

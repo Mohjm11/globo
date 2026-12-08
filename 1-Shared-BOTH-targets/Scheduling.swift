@@ -30,10 +30,10 @@ enum SlotScheduler {
         var starts: [Int]
         let hardEnd: Int
         if isPro {
-            let interval = max(15, state.askIntervalMinutes)
-            hardEnd = state.activeEndHour * 60
+            let interval = min(1440, max(15, state.askIntervalMinutes))
+            hardEnd = min(24, max(0, state.activeEndHour)) * 60
             starts = []
-            var m = state.activeStartHour * 60
+            var m = min(23, max(0, state.activeStartHour)) * 60
             while m < hardEnd { starts.append(m); m += interval }
         } else {
             starts = freeStartHours.map { $0 * 60 }
@@ -195,7 +195,7 @@ enum ReviveEngine {
             $0.lastReviveAt = now
             $0.feedback = nil
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetRefresh.request()
     }
 }
 

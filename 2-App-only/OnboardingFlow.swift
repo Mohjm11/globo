@@ -9,12 +9,52 @@ import StoreKit
 
 struct RootView: View {
     @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var health = SharedStore.Health.ready
+    @State private var confirmRecovery = false
 
     var body: some View {
-        if app.onboardingComplete && app.hasCurrentConsent {
-            MainTabs()
-        } else {
-            OnboardingFlow()
+        Group {
+            if app.onboardingComplete && app.hasCurrentConsent {
+                if health == .ready {
+                    MainTabs()
+                } else {
+                    ContentUnavailableView {
+                        Label("Saved progress unavailable", systemImage: "exclamationmark.circle")
+                    } description: {
+                        Text(health == .corrupt ? "Blobo couldn't read the saved progress on this device."
+                             : "Unlock your device and try opening your saved progress again.")
+                    } actions: {
+                        Button("Try again", action: checkProgress)
+                        if health == .corrupt {
+                            Button("Reset local progress", role: .destructive) { confirmRecovery = true }
+                        }
+                    }
+                }
+            } else {
+                OnboardingFlow()
+            }
+        }
+        .onAppear(perform: checkProgress)
+        .onChange(of: app.onboardingComplete) { checkProgress() }
+        .onChange(of: scenePhase) { if scenePhase == .active { checkProgress() } }
+        .confirmationDialog("Reset local progress?", isPresented: $confirmRecovery, titleVisibility: .visible) {
+            Button("Reset local progress", role: .destructive) {
+                if let profile = app.profile { SharedStore.syncProfile(profile, recoverCorruption: true) }
+                checkProgress()
+            }
+        } message: {
+            Text("This resets answers, coins and items saved on this device.")
+        }
+    }
+
+    private func checkProgress() {
+        guard app.onboardingComplete, let profile = app.profile else { return }
+        SharedStore.migrateLegacyIfNeeded()
+        let snapshot = SharedStore.snapshot()
+        health = snapshot.health
+        if health == .ready && snapshot.state.language == nil && !SharedStore.syncProfile(profile) {
+            health = .unavailable
         }
     }
 }
@@ -30,6 +70,7 @@ struct OnboardingFlow: View {
     @State private var outfit: BlobOutfit = .none
     @State private var skinHex: UInt32 = 0xF7E5A3
     @State private var name = ""
+    @State private var setupMessage: String?
 
     private let time = TimeOfDay()
 
@@ -80,6 +121,10 @@ struct OnboardingFlow: View {
         }
         .foregroundStyle(Theme.Palette.espresso)
         .onAppear(perform: resume)
+        .alert("Couldn't save your blob", isPresented: Binding(get: { setupMessage != nil },
+                                                               set: { if !$0 { setupMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(setupMessage ?? "") }
     }
 
     private var bubbleText: String {
@@ -106,9 +151,11 @@ struct OnboardingFlow: View {
 
     private func finish() {
         guard let language else { return }
-        app.completeOnboarding(profile: BlobProfile(
-            language: language, outfit: outfit, skinHex: skinHex,
-            name: BlobNameValidator.clean(name)))
+        let profile = BlobProfile(language: language, outfit: outfit, skinHex: skinHex,
+                                  name: BlobNameValidator.clean(name))
+        if !app.completeOnboarding(profile: profile, recoverCorruption: true) {
+            setupMessage = "Your device storage wasn't available. Please try again."
+        }
     }
 }
 
@@ -226,7 +273,7 @@ struct ConsentView: View {
 enum PolicyKind: String, Identifiable {
     case terms, privacy
     var id: String { rawValue }
-    var title: String { self == .terms ? "Terms of Service" : "Privacy Policy" }
+    var title: String { self == .terms ? "Terms of Use" : "Privacy Policy" }
     var version: String { self == .terms ? LegalVersion.terms : LegalVersion.privacy }
     var resourceName: String { rawValue }   // terms.txt / privacy.txt in the app bundle
 
@@ -243,12 +290,22 @@ enum PolicyKind: String, Identifiable {
 struct PolicyView: View {
     let kind: PolicyKind
     @Environment(\.dismiss) private var dismiss
+    @State private var relatedPolicy: PolicyKind?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Text(kind.body).font(Theme.Typography.vocab).padding().textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 12) {
+                    if kind == .terms {
+                        Button("Privacy Policy") { relatedPolicy = .privacy }
+                        Link("Apple subscription settings", destination: URL(string: "https://apps.apple.com/account/subscriptions")!)
+                    }
+                    Text(kind.body).textSelection(.enabled)
+                }
+                .font(Theme.Typography.vocab)
+                .padding()
             }
+            .sheet(item: $relatedPolicy) { PolicyView(kind: $0) }
             .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

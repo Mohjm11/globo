@@ -86,8 +86,12 @@ account. Handle account recovery through a reviewed support process.
 
 ## Verification
 
-Run `tests/backend-security.sql` against a disposable PostgreSQL database with the Supabase schema and
-`schema.sql` applied. It rolls back its fixture data. In Sandbox, sign in to Blobo Account A and purchase Pro. On the same Apple ID,
+Run `tests/backend-security.sql` and `tests/link-lifecycle.sql` on a disposable PostgreSQL
+database with the Supabase schema and `schema.sql` applied. They roll back their fixture data.
+Run `tests/concurrency.sql` on that same disposable database with
+`psql -v ON_ERROR_STOP=1 -v test_connection="$TEST_DATABASE_URL" -f tests/concurrency.sql`.
+It opens independent transactions through dblink. CI uses `tests/auth-fixture.sql` to supply the
+minimal Auth schema and roles on PostgreSQL 17. In Sandbox, sign in to Blobo Account A and purchase Pro. On the same Apple ID,
 sign out and switch to Blobo Account B. Verify that the app and widget deny Account B Pro even after
 a restore. Switch back to A and confirm access returns. Also test restoring a previously unclaimed
 purchase, a renewal followed by an older notification, a refund, and removal or leave from two devices. Check that a pending guest sees only the status, and that a guest can keep a cached local copy after
@@ -139,7 +143,8 @@ registration until the device registers again or APNs invalidates the token.
 
 Nudges and delivery targets commit in one transaction. APNs runs after commit. Set a random
 `NUDGE_WORKER_SECRET` and schedule an HTTPS POST to `/functions/v1/nudge`, passing the
-secret in `X-Nudge-Worker-Secret` from a protected scheduler secret, to retry pending delivery
+secret in `X-Nudge-Worker-Secret` from a protected scheduler secret. Send `Content-Type: application/json`
+and the body `{}` to retry pending delivery
 and purge expired abuse windows. A deployment without the worker should schedule
 `select public.prune_abuse_windows();` with an admin-owned Supabase Cron job. The database derives
 the window keys from verified Apple and Google subjects using a private HMAC key. Invite attempts
@@ -150,4 +155,7 @@ database acknowledgement fails. Pending nudges expire after four hours. Purge nu
 after the cooldown window, and purge deletion receipts after the confirmation window you
 provide to users (for example seven days). Deletion receipts allow the app to confirm a
 completed delete even if the original response was lost. Auth deletion, guest activity scrub,
-and database cascades commit together after Apple revocation is checkpointed.
+and database cascades commit together after Apple revocation is checkpointed. Deploy
+`schema.sql` before the new Edge Functions so the deletion lease, Apple token storage RPC and
+nudge request ID are available. The endpoints accept JSON POSTs from the native app and
+server-to-server integrations. Browser-origin requests are rejected.

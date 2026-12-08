@@ -103,14 +103,13 @@ struct ShopView: View {
         } else if item.proOnly {
             showPaywall = true
         } else {
-            switch ShopEngine.buy(item, isPro: pro) {
+            switch ShopEngine.buyAndEquip(item, isPro: pro) {
             case .success:
-                ShopEngine.equip(item, isPro: pro)
                 SoundEngine.shared.play(.coin)
                 Haptics.success()
             case .failure(.notEnoughCoins):
                 Haptics.wrong()
-                message = "You need \(item.price - state.coins) more coins. Answer words to earn them!"
+                message = "You need \(max(0, item.price - max(0, SharedStore.load().coins))) more coins. Answer words to earn them!"
             case .failure(.storageUnavailable):
                 message = "Blobo couldn't save your purchase. Try again."
             case .failure:
