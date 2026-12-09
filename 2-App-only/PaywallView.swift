@@ -197,7 +197,7 @@ struct PaywallView: View {
     private var plans: some View {
         switch store.loadState {
         case .idle, .loading:
-            ProgressView().padding()
+            planSkeleton
         case .failed(let reason):
             VStack(spacing: 8) {
                 Text("Couldn't load plans").font(Theme.Typography.bubble)
@@ -210,6 +210,29 @@ struct PaywallView: View {
             VStack(spacing: 10) {
                 ForEach(ProProduct.allCases, id: \.self) { kind in
                     if let p = store.product(kind) { planCard(kind, p) }
+                }
+            }
+        }
+    }
+
+    private var planSkeleton: some View {
+        LoadingSkeleton(label: "Loading subscription plans") {
+            VStack(spacing: 10) {
+                ForEach(ProProduct.allCases, id: \.self) { kind in
+                    HStack(alignment: .top, spacing: 12) {
+                        Circle().frame(width: 20, height: 20)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Capsule().frame(width: kind == .annual ? 170 : 104, height: 17)
+                            Capsule().frame(width: 88, height: 14)
+                            if kind == .annual && showFriendPass {
+                                Capsule().frame(width: 142, height: 12)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(Theme.Palette.cream.opacity(0.7),
+                                in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
             }
         }

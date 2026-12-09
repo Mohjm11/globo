@@ -19,7 +19,13 @@ struct CoParentStatusCard: View {
                 Spacer()
                 Button("Open", action: onOpen).font(Theme.Typography.button)
             }
-            Text(summary).font(Theme.Typography.caption)
+            if coStore.isLoadingLink {
+                LoadingSkeleton(label: "Loading co-parenting status") {
+                    Capsule().frame(width: 184, height: 13)
+                }
+            } else {
+                Text(summary).font(Theme.Typography.caption)
+            }
 
             if coStore.status == .active {
                 Menu {
@@ -68,6 +74,8 @@ struct CoParentingHubView: View {
                 VStack(spacing: 16) {
                     if !coStore.isAvailable {
                         notConfiguredCard
+                    } else if coStore.isLoadingLink {
+                        linkSkeleton
                     } else if let link = coStore.link, let status = coStore.status {
                         linkContent(link, status)
                     } else if state.together?.mode == .readOnly, state.together?.linkID == nil {
@@ -76,7 +84,7 @@ struct CoParentingHubView: View {
                         hostCard
                         joinCard
                     }
-                    if coStore.isBusy { ProgressView() }
+                    if coStore.isBusy && !coStore.isLoadingLink { ProgressView() }
                 }
                 .disabled(coStore.isPerformingAction)
                 .padding()
@@ -97,6 +105,22 @@ struct CoParentingHubView: View {
                                                         set: { if !$0 { coStore.errorMessage = nil } })) {
                 Button("OK") {}
             } message: { Text(coStore.errorMessage ?? "") }
+        }
+    }
+
+    private var linkSkeleton: some View {
+        LoadingSkeleton(label: "Loading co-parenting details") {
+            VStack(spacing: 16) {
+                ForEach(0..<2) { _ in
+                    VStack(spacing: 10) {
+                        Capsule().frame(width: 164, height: 24)
+                        Capsule().frame(width: 216, height: 16)
+                        Capsule().frame(width: 146, height: 40)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .cardStyle()
+                }
+            }
         }
     }
 

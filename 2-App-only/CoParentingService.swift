@@ -261,7 +261,9 @@ final class CoParentingStore {
     private(set) var role: Role?
     private(set) var isPerformingAction = false
     private var isRefreshing = false
+    private var hasLoadedLink = false
     var isBusy: Bool { isPerformingAction || isRefreshing }
+    var isLoadingLink: Bool { isRefreshing && !hasLoadedLink }
     var errorMessage: String?
     /// Set when a partner's nudge arrives; the UI shows it once.
     var incomingNudge: NudgeKind?
@@ -281,6 +283,7 @@ final class CoParentingStore {
         role = nil
         isPerformingAction = false
         isRefreshing = false
+        hasLoadedLink = false
         errorMessage = nil
         incomingNudge = nil
         pendingNudge = nil
@@ -332,6 +335,7 @@ final class CoParentingStore {
                 link = current?.0
                 blob = current?.1
                 role = link.map { $0.hostUserID == myID ? .host : .guest }
+                hasLoadedLink = true
                 if let link, let blob, status == .active {
                     let local = Self.localRecord(base: blob, linkID: link.id, myID: myID, state: SharedStore.load())
                     let merged = try await service.merge(linkID: link.id, record: local, userID: myID)

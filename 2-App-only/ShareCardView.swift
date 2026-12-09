@@ -81,6 +81,7 @@ struct ShareStudioView: View {
     @State private var state = SharedStore.load()
     @State private var style: ShareCardView.Style = .polaroid
     @State private var image: Image?
+    @State private var renderedStyle: ShareCardView.Style?
     private let time = TimeOfDay()
 
     private var card: ShareCardView {
@@ -101,14 +102,21 @@ struct ShareStudioView: View {
                     .frame(width: style.size.width * scale, height: style.size.height * scale)
                     .shadow(color: Theme.Palette.espresso.opacity(0.15), radius: 10, y: 6)
 
-                if app.canUseSocialFeatures, let image {
-                    ShareLink(item: image, preview: SharePreview("My blob", image: image)) {
-                        Label("Share to TikTok, Instagram and more", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
+                if app.canUseSocialFeatures {
+                    if renderedStyle != style {
+                        LoadingSkeleton(label: "Preparing share image") {
+                            Capsule().frame(height: 44)
+                        }
+                    } else if let image {
+                        ShareLink(item: image, preview: SharePreview("My blob", image: image)) {
+                            Label("Share to TikTok, Instagram and more", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(PillButtonStyle(fill: Theme.Palette.butter))
+                    } else {
+                        Button("Retry preparing share image", action: render)
+                            .buttonStyle(PillButtonStyle(fill: Theme.Palette.butter))
                     }
-                    .buttonStyle(PillButtonStyle(fill: Theme.Palette.butter))
-                } else if app.canUseSocialFeatures {
-                    ProgressView()
                 }
                 Spacer(minLength: 0)
             }
@@ -117,16 +125,19 @@ struct ShareStudioView: View {
             .foregroundStyle(Theme.Palette.espresso)
             .navigationTitle("Share Studio")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { state = SharedStore.load(); render() }
-            .task(id: style) { render() }
+            .task(id: style) {
+                state = SharedStore.load()
+                render()
+            }
         }
     }
 
     @MainActor
     private func render() {
-        guard app.canUseSocialFeatures else { image = nil; return }
+        guard app.canUseSocialFeatures else { return }
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3   // 1080 px wide
-        if let ui = renderer.uiImage { image = Image(uiImage: ui) }
+        image = renderer.uiImage.map { Image(uiImage: $0) }
+        renderedStyle = style
     }
 }
