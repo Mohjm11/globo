@@ -5,14 +5,26 @@
 
 import SwiftUI
 
+struct PracticeRound {
+    let question: Question?
+    private(set) var picked: Int?
+
+    mutating func accept(_ index: Int, for displayed: Question) -> Bool {
+        // A delayed tap can arrive after Next word, even when the same card reappears.
+        guard picked == nil, question == displayed, displayed.choices.indices.contains(index) else { return false }
+        picked = index
+        return true
+    }
+}
+
 struct PracticeView: View {
+    let language: AppLanguage
     @Environment(StoreManager.self) private var store
     @Environment(\.dismiss) private var dismiss
     @AppStorage("speakEnabled") private var speakEnabled = true
 
     @State private var state = SharedStore.load()
-    @State private var question: Question?
-    @State private var picked: Int?
+    @State private var round = PracticeRound(question: nil)
     @State private var mood: BlobMood = .idle
     @State private var earned = 0
     @State private var counter = 0
@@ -29,14 +41,14 @@ struct PracticeView: View {
                          outfit: Catalog.effectiveOutfit(state, isPro: store.isPro),
                          skin: Color(hex: state.skinHex), lighting: time, prop: state.prop)
                     .frame(height: 150)
-                if let question { card(question) }
+                if let question = round.question { card(question) }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
         }
         .foregroundStyle(Theme.Palette.espresso)
-        .onAppear { if question == nil { next() } }
+        .onAppear { if round.question == nil { next() } }
         .sheet(isPresented: $showPaywall) { PaywallView(trigger: .general) }
     }
 
@@ -73,9 +85,9 @@ struct PracticeView: View {
                         .overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .disabled(picked != nil)
+                .disabled(round.picked != nil)
             }
-            if let picked {
+            if let picked = round.picked {
                 let correct = picked == q.correctIndex
                 Text(correct ? (earned > 0 ? "Yes! +\(earned) coin\(earned == 1 ? "" : "s")" : "Yes!")
                              : "Not quite. It means “\(q.choices[q.correctIndex])”.")
@@ -88,14 +100,14 @@ struct PracticeView: View {
     }
 
     private func fill(for index: Int, _ q: Question) -> Color {
-        guard let picked else { return Theme.Palette.cream }
+        guard let picked = round.picked else { return Theme.Palette.cream }
         if index == q.correctIndex { return Theme.Palette.sage }
         return index == picked ? Theme.Palette.rose : Theme.Palette.cream.opacity(0.6)
     }
 
     private func speakerButton(_ q: Question) -> some View {
         Button {
-            if store.isPro, let language = state.language {
+            if store.isPro {
                 Speaker.shared.speak(q.prompt, language: language)
             } else {
                 showPaywall = true
@@ -109,28 +121,26 @@ struct PracticeView: View {
     }
 
     private func answer(_ index: Int, _ q: Question) {
-        guard picked == nil else { return }
-        picked = index
+        guard round.accept(index, for: q) else { return }
         let correct = index == q.correctIndex
         earned = AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct, isPro: store.isPro)
         state = SharedStore.load()
         mood = correct ? .happy : .sad
         if correct { Haptics.success(); SoundEngine.shared.play(.correct) }
         else { Haptics.wrong(); SoundEngine.shared.play(.wrong) }
-        if store.isPro && speakEnabled, let language = state.language {
+        if store.isPro && speakEnabled {
             Speaker.shared.speak(q.prompt, language: language)
         }
     }
 
     private func next() {
-        picked = nil
         mood = .idle
         earned = 0
         counter += 1
-        guard let language = state.language else { return }
         let now = Date()
         let slot = Slot(id: "practice-\(Int(now.timeIntervalSince1970))-\(counter)",
                         start: now, end: now.addingTimeInterval(60))
-        question = QuestionEngine.question(slot: slot, language: language, state: state)
+        let question = QuestionEngine.question(slot: slot, language: language, state: state)
+        round = PracticeRound(question: question)
     }
 }

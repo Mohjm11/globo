@@ -211,7 +211,11 @@ enum AnswerEngine {
             t.answeredSlotID = slotID
             t.lastAnsweredAt = now
             t.feedback = feedback
-            StreakRules.apply(streak: &t.streak, lastDay: &t.lastActiveDay, now: now, isPro: isPro)
+            var calendar = s.streakCalendar(.current)
+            // The server records linked activity by UTC date.
+            if t.linkID != nil { calendar.timeZone = .gmt }
+            StreakRules.apply(streak: &t.streak, lastDay: &t.lastActiveDay, now: now,
+                              isPro: isPro, calendar: calendar)
             s.setSlot(slot, t)
         } else {
             s.answeredSlotID = slotID
