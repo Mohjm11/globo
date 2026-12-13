@@ -13,6 +13,30 @@ struct Slot: Equatable {
     let start: Date
     let end: Date
 
+    /// Older IDs used the device calendar. A dated answer is authoritative even
+    /// after a calendar change. Pending link activity can have only the old ID.
+    func alreadyAnswered(_ previous: String?, feedback: Feedback?, calendar: Calendar = .current) -> Bool {
+        guard let previous else { return false }
+        if previous.hasPrefix("g:") { return previous >= id }
+        if let feedback, feedback.slotID == previous { return feedback.answeredAt >= start }
+
+        // Without a timestamp, compare the minute only if the old date represents
+        // this local day in one of the calendars supported by the device.
+        guard previous.count == 13, previous.dropLast(4).last == "-" else { return false }
+        let calendars: [Calendar.Identifier] = [
+            .gregorian, .buddhist, .chinese, .coptic, .ethiopicAmeteMihret, .ethiopicAmeteAlem,
+            .hebrew, .indian, .islamic, .islamicCivil, .islamicTabular, .islamicUmmAlQura,
+            .japanese, .persian, .republicOfChina
+        ]
+        guard previous.suffix(4) >= id.suffix(4) else { return false }
+        return calendars.contains { identifier in
+            var legacy = Calendar(identifier: identifier)
+            legacy.timeZone = calendar.timeZone
+            let c = legacy.dateComponents([.year, .month, .day], from: start)
+            return previous.hasPrefix(String(format: "%04d%02d%02d-", c.year ?? 0, c.month ?? 0, c.day ?? 0))
+        }
+    }
+
     var answerWindowID: String {
         "\(start.timeIntervalSinceReferenceDate):\(end.timeIntervalSinceReferenceDate)"
     }
@@ -24,6 +48,10 @@ enum SlotScheduler {
 
     static func slots(on day: Date, state: SharedState, isPro: Bool,
                       calendar: Calendar = .current) -> [Slot] {
+        // Preserve local wall time and DST while keeping slot identity calendar-independent.
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = calendar.timeZone
+        let calendar = local
         let dayStart = calendar.startOfDay(for: day)
         let c = calendar.dateComponents([.year, .month, .day], from: dayStart)
 
@@ -53,7 +81,7 @@ enum SlotScheduler {
         return timedStarts.enumerated().compactMap { i, entry in
             let (minute, start) = entry
             guard let stop = i + 1 < timedStarts.count ? timedStarts[i + 1].1 : end, stop > start else { return nil }
-            let id = String(format: "%04d%02d%02d-%04d", c.year ?? 0, c.month ?? 0, c.day ?? 0, minute)
+            let id = String(format: "g:%04d%02d%02d-%04d", c.year ?? 0, c.month ?? 0, c.day ?? 0, minute)
             return Slot(id: id, start: start, end: stop)
         }
     }

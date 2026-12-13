@@ -182,10 +182,10 @@ enum AnswerEngine {
         let cardID = question.cardID
         let isCorrect = choice == question.correctIndex
         if slot != .mine {
-            guard let t = s.slotState(slot), t.isPlayable(at: now), t.answeredSlotID.map({ $0 < slotID }) ?? true else { return }
+            guard let t = s.slotState(slot), t.isPlayable(at: now), !window.alreadyAnswered(t.answeredSlotID, feedback: t.feedback) else { return }
             if slot == .second && !isPro { return }
         } else {
-            guard s.answeredSlotID.map({ $0 < slotID }) ?? true else { return }   // ignore double taps
+            guard !window.alreadyAnswered(s.answeredSlotID, feedback: s.feedback) else { return }   // ignore double taps
         }
 
         var card = s.cards[cardID] ?? CardState.new(id: cardID, now: now)

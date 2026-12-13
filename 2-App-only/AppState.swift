@@ -62,8 +62,11 @@ enum AgePolicy {
     }
 
     static func tier(birthMonth: Int, birthYear: Int, region: String?,
-                     storefrontAlpha3: String? = nil, now: Date = .now) -> AccessTier {
-        age(birthMonth: birthMonth, birthYear: birthYear, now: now)
+                     storefrontAlpha3: String? = nil, now: Date = .now,
+                     calendar: Calendar = .current, isDemo: Bool = SharedConfig.isDemo) -> AccessTier {
+        // DemoSeed supplies a fixed Gregorian birthday regardless of the device calendar.
+        let birthCalendar = isDemo ? Calendar(identifier: .gregorian) : calendar
+        return age(birthMonth: birthMonth, birthYear: birthYear, now: now, calendar: birthCalendar)
             >= minimumAge(region: region, storefrontAlpha3: storefrontAlpha3) ? .full : .restricted
     }
 }
@@ -82,7 +85,7 @@ enum AgeLock {
     }
 
     static func lock() {
-        guard !isLocked else { return }
+        guard !SharedConfig.isDemo, !isLocked else { return }
         var q = base
         q[kSecValueData as String] = Data("1".utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
