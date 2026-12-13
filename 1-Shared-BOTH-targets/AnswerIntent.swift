@@ -63,6 +63,7 @@ struct LocalPurchaseAccess: Codable, Equatable {
     }
 
     static func read() -> Self? {
+        guard !SharedConfig.isDemo else { return nil }
         var request = query
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -73,6 +74,7 @@ struct LocalPurchaseAccess: Codable, Equatable {
     }
 
     func publish() {
+        guard !SharedConfig.isDemo else { return }
         guard let data = try? JSONEncoder().encode(self) else { return }
         let value = [kSecValueData as String: data]
         let query = Self.query
@@ -275,7 +277,7 @@ extension AnswerEngine {
             s.lastWordID = cardID
 
             guard awardCoins else { return }
-            let today = calendar.startOfDay(for: now)
+            let today = s.beginRewardDay(at: now, previous: s.practiceCoinsDay, calendar: calendar)
             let lastRewardDay = s.practiceCoinsDay ?? .distantPast
             guard today >= lastRewardDay else { return }
             if today > lastRewardDay { s.practiceCoinsDay = today; s.practiceCoinsToday = 0 }

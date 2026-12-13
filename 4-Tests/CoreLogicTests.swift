@@ -634,3 +634,69 @@ final class LocalProgressTests: XCTestCase {
         XCTAssertEqual(record.coinsByUser, ["guest": 10])
     }
 }
+
+final class DailyRewardTests: XCTestCase {
+    private func calendar(_ zone: String) throws -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+        return calendar
+    }
+
+    func testTravelAndRelaunchPreserveBothRewardCaps() throws {
+        let tokyo = try calendar("Asia/Tokyo")
+        let utc = try calendar("UTC")
+        let now = try XCTUnwrap(tokyo.date(from: DateComponents(year: 2026, month: 5, day: 5, hour: 18)))
+        var state = SharedState()
+        let day = state.beginRewardDay(at: now, previous: nil, calendar: tokyo)
+        state.practiceCoinsDay = day
+        state.speedFeedDay = day
+        state = try JSONDecoder().decode(SharedState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(state.beginRewardDay(at: now, previous: state.practiceCoinsDay, calendar: utc), day)
+        XCTAssertEqual(state.beginRewardDay(at: now, previous: state.speedFeedDay, calendar: utc), day)
+        XCTAssertEqual(state.rewardDay(at: now, previous: state.speedFeedDay, calendar: utc), day)
+        let midnight = now.addingTimeInterval(6 * 3600)
+        XCTAssertEqual(state.beginRewardDay(at: midnight, previous: day, calendar: utc), midnight)
+    }
+
+    func testLegacyDayDoesNotResetOnTimeZoneChange() throws {
+        let tokyo = try calendar("Asia/Tokyo")
+        let utc = try calendar("UTC")
+        let now = try XCTUnwrap(tokyo.date(from: DateComponents(year: 2026, month: 5, day: 5, hour: 18)))
+        let previous = tokyo.startOfDay(for: now)
+        var state = try XCTUnwrap(SharedStore.decode(Data(#"{"practiceCoinsToday":30}"#.utf8)))
+        XCTAssertEqual(state.beginRewardDay(at: now, previous: previous, calendar: utc), previous)
+        XCTAssertGreaterThan(state.beginRewardDay(at: now.addingTimeInterval(86400), previous: previous,
+                                                 calendar: utc), previous)
+    }
+
+    func testOriginalRewardZoneFollowsBothDaylightSavingChanges() throws {
+        let ny = try calendar("America/New_York")
+        let utc = try calendar("UTC")
+        for (month, day, hours) in [(3, 8, 23), (11, 1, 25)] {
+            var state = SharedState()
+            let start = try XCTUnwrap(ny.date(from: DateComponents(year: 2026, month: month, day: day)))
+            let first = state.beginRewardDay(at: start, previous: nil, calendar: ny)
+            let next = start.addingTimeInterval(Double(hours) * 3600)
+            XCTAssertEqual(state.beginRewardDay(at: next.addingTimeInterval(-1), previous: first, calendar: utc), first)
+            XCTAssertEqual(state.beginRewardDay(at: next, previous: first, calendar: utc), next)
+        }
+    }
+}
+
+final class CottagecoreTests: XCTestCase {
+    func testInvalidCanvasSkipsDrawing() {
+        for width: CGFloat in [0, -1, .infinity, .nan] {
+            XCTAssertNil(RoomBackdrop.ginghamStep(size: CGSize(width: width, height: 350), floorTop: 280))
+        }
+        XCTAssertNil(RoomBackdrop.ginghamStep(size: CGSize(width: 320, height: 0), floorTop: 280))
+        XCTAssertNil(RoomBackdrop.ginghamStep(size: CGSize(width: 320, height: 350), floorTop: .infinity))
+    }
+
+    func testGinghamSpacingIsBoundedAndPreservesNormalLayout() throws {
+        let normal = CGSize(width: 350, height: 600)
+        XCTAssertEqual(RoomBackdrop.ginghamStep(size: normal, floorTop: 480), 25)
+        let narrow = CGSize(width: 0.001, height: 1200)
+        let step = try XCTUnwrap(RoomBackdrop.ginghamStep(size: narrow, floorTop: 960))
+        XCTAssertGreaterThanOrEqual(step, 960 / 256.0)
+    }
+}

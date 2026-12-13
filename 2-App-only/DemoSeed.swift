@@ -6,15 +6,12 @@
 import Foundation
 
 enum DemoSeed {
-    static var isOn: Bool { CommandLine.arguments.contains("-demo") }
+    static var isOn: Bool { SharedConfig.isDemo }
 
     @MainActor
     static func makeAppState() -> AppState {
-        let defaults = UserDefaults(suiteName: "globo.demo") ?? .standard
-        defaults.removePersistentDomain(forName: "globo.demo")
-        SharedStore.erase()
-
-        let app = AppState(defaults: defaults)
+        let app = AppState()
+        guard isOn else { return app }
         app.declareAge(birthMonth: 1, birthYear: 1990, region: "US", storefrontAlpha3: "USA")
         app.recordConsent(region: "US")
         app.completeOnboarding(profile: BlobProfile(language: .french, outfit: .frenchBeret,

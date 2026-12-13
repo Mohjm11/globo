@@ -34,7 +34,7 @@ struct SupabaseSession: Codable {
 enum SecureStore {
     private static func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "app.blob.secure",
+         kSecAttrService as String: SharedConfig.isDemo ? "app.blob.demo.secure" : "app.blob.secure",
          kSecAttrAccount as String: key]
     }
 

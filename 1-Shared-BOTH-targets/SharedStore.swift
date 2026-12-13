@@ -6,8 +6,10 @@
 
 import Foundation
 import WidgetKit
+import os
 
 enum SharedConfig {
+    static let isDemo = Bundle.main.bundleURL.pathExtension != "appex" && CommandLine.arguments.contains("-demo")
     static let widgetKind = "BlobWidget"
     // Both Info.plists and entitlements expand the same project setting.
     static let appGroupID = Bundle.main.object(forInfoDictionaryKey: "BloboAppGroupID") as? String
@@ -56,7 +58,8 @@ struct SharedState: Codable {
     // Revive (free: 1 per week, Pro: unlimited)
     var lastReviveAt: Date?
 
-    // In-app practice coin cap (per day)
+    // Both reward caps reset at midnight in the original reward time zone, even while traveling.
+    var rewardTimeZoneID: String?
     var practiceCoinsDay: Date?
     var practiceCoinsToday = 0
 
@@ -84,7 +87,7 @@ struct SharedState: Codable {
     enum CodingKeys: String, CodingKey {
         case language, outfit, skinHex, blobName, createdAt, cards, answeredSlotID, feedback
         case totalAnswered, totalCorrect, coins, streak, lastActiveDay, lastAnsweredAt
-        case unlockedItems, roomTheme, lastReviveAt, practiceCoinsDay, practiceCoinsToday
+        case unlockedItems, roomTheme, lastReviveAt, rewardTimeZoneID, practiceCoinsDay, practiceCoinsToday
         case askIntervalMinutes, activeStartHour, activeEndHour
         case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second, keptCopy, pendingLinkActivity
     }
@@ -111,6 +114,7 @@ struct SharedState: Codable {
         unlockedItems = try v(.unlockedItems, [])
         roomTheme = try v(.roomTheme, .cozy)
         lastReviveAt = try c.decodeIfPresent(Date.self, forKey: .lastReviveAt)
+        rewardTimeZoneID = try c.decodeIfPresent(String.self, forKey: .rewardTimeZoneID)
         practiceCoinsDay = try c.decodeIfPresent(Date.self, forKey: .practiceCoinsDay)
         practiceCoinsToday = try v(.practiceCoinsToday, 0)
         lifetimeCoins = try v(.lifetimeCoins, 0)
@@ -148,6 +152,26 @@ struct SharedState: Codable {
         case .second: second = value
         case .keptCopy: keptCopy = value
         }
+    }
+
+    mutating func beginRewardDay(at now: Date, previous: Date?, calendar: Calendar) -> Date {
+        if rewardTimeZoneID == nil { rewardTimeZoneID = calendar.timeZone.identifier }
+        return rewardDay(at: now, previous: previous, calendar: calendar)
+    }
+
+    /// Keep old counters when a legacy save uses a different midnight. Its original
+    /// time zone is unknown, so allow a full day before granting a fresh allowance.
+    func rewardDay(at now: Date, previous: Date?, calendar: Calendar) -> Date {
+        var fixed = calendar
+        if let rewardTimeZoneID, let zone = TimeZone(identifier: rewardTimeZoneID) {
+            fixed.timeZone = zone
+        }
+        let today = fixed.startOfDay(for: now)
+        if let previous, previous < today, fixed.startOfDay(for: previous) != previous,
+           now.timeIntervalSince(previous) < 86_400 {
+            return previous
+        }
+        return today
     }
 
     /// Wallet + grow-only lifetime counter.
@@ -246,6 +270,7 @@ enum WidgetRefresh {
     @MainActor private static var scheduled = false
 
     static func request() {
+        guard !SharedConfig.isDemo else { return }
         Task { @MainActor in
             guard !scheduled else { return }
             scheduled = true
@@ -259,6 +284,8 @@ enum WidgetRefresh {
 enum SharedStore {
     static let maximumStateBytes = 256 * 1024
     private static let fallbackLock = NSLock()
+    // Process-local only. Demo reads, writes and resets never reach the app group.
+    private static let demoState = SharedConfig.isDemo ? OSAllocatedUnfairLock(initialState: SharedState()) : nil
     private static let isExtension = Bundle.main.bundleURL.pathExtension == "appex"
     private static let legacyKey = "sharedState.v1"
     private static var defaults: UserDefaults {
@@ -322,13 +349,16 @@ enum SharedStore {
     }
 
     static func migrateLegacyIfNeeded() {
-        guard !isExtension, let url = fileURL, !FileManager.default.fileExists(atPath: url.path) else { return }
+        guard !SharedConfig.isDemo, !isExtension, let url = fileURL, !FileManager.default.fileExists(atPath: url.path) else { return }
         if case .value = readLegacy(), mutate({ _ in }) != nil { WidgetRefresh.request() }
     }
 
     enum Health: Equatable { case ready, corrupt, unavailable }
 
     static func snapshot() -> (state: SharedState, health: Health) {
+        if let demoState {
+            return demoState.withLock { ($0, .ready) }
+        }
         var result = ReadResult.unavailable
         if let url = fileURL {
             var error: NSError?
@@ -356,6 +386,12 @@ enum SharedStore {
     /// Atomic read-modify-write across the app and widget. Never replace unreadable progress.
     @discardableResult
     static func mutate(recoverCorruption: Bool = false, _ body: (inout SharedState) -> Void) -> SharedState? {
+        if let demoState {
+            return demoState.withLock { state in
+                body(&state)
+                return state
+            }
+        }
         func initialState(_ result: ReadResult) -> SharedState? {
             if recoverCorruption, case .corrupt = result { return SharedState() }
             return readableState(result)
@@ -413,6 +449,10 @@ enum SharedStore {
     }
 
     static func erase() {
+        if let demoState {
+            demoState.withLock { $0 = SharedState() }
+            return
+        }
         if let url = fileURL {
             defaults.removeObject(forKey: legacyKey)
             var error: NSError?
