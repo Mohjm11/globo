@@ -22,6 +22,13 @@ enum RoomTheme: String, Codable, CaseIterable, Identifiable {
 }
 
 struct RoomBackdrop: View {
+    // Keep the gingham grid bounded during transient zero-width or very narrow layouts.
+    static func ginghamStep(size: CGSize, floorTop: CGFloat) -> CGFloat? {
+        guard size.width.isFinite, size.width > 0, size.height.isFinite, size.height > 0,
+              floorTop.isFinite, floorTop > 0 else { return nil }
+        return max(1, size.width / 14, floorTop / 256)
+    }
+
     var time: TimeOfDay = TimeOfDay()
     var wallTop: Color = Theme.Palette.oat
     var wallBottom: Color = Theme.Palette.cream
@@ -199,18 +206,14 @@ struct RoomBackdrop: View {
         case .cottagecore:
             ZStack {
                 Canvas { ctx, size in
-                    let step = size.width / 14
-                    var x: CGFloat = 0
-                    while x < size.width {
+                    guard let step = Self.ginghamStep(size: size, floorTop: floorTop) else { return }
+                    for x in stride(from: CGFloat.zero, to: size.width, by: step) {
                         ctx.fill(Path(CGRect(x: x, y: 0, width: step / 2, height: size.height)),
                                  with: .color(Theme.Palette.rose.opacity(0.10)))
-                        x += step
                     }
-                    var y: CGFloat = 0
-                    while y < floorTop {
+                    for y in stride(from: CGFloat.zero, to: floorTop, by: step) {
                         ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: step / 2)),
                                  with: .color(Theme.Palette.rose.opacity(0.10)))
-                        y += step
                     }
                 }
                 ForEach(0..<7, id: \.self) { i in

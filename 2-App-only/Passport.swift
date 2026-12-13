@@ -106,7 +106,7 @@ enum SpeedFeedEngine {
     static func finish(score: Int, isPro: Bool, now: Date = .now, calendar: Calendar = .current) -> Int {
         var earned = 0
         guard SharedStore.mutate({ s in
-            let today = calendar.startOfDay(for: now)
+            let today = s.beginRewardDay(at: now, previous: s.speedFeedDay, calendar: calendar)
             let lastRewardDay = s.speedFeedDay ?? .distantPast
             guard today >= lastRewardDay else { return }
             if today > lastRewardDay { s.speedFeedDay = today; s.speedFeedPlaysToday = 0 }
@@ -289,7 +289,7 @@ struct SpeedFeedView: View {
 
     private var playsLeft: Int { max(0, SpeedFeedEngine.rewardedPlaysPerDay - todaysPlays) }
     private var todaysPlays: Int {
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = state.rewardDay(at: .now, previous: state.speedFeedDay, calendar: .current)
         let lastRewardDay = state.speedFeedDay ?? .distantPast
         if lastRewardDay > today { return SpeedFeedEngine.rewardedPlaysPerDay }
         return lastRewardDay == today ? state.speedFeedPlaysToday : 0

@@ -153,8 +153,6 @@ private struct PersistedState: Codable {
 @Observable
 @MainActor
 final class AppState {
-    static let appGroupID = SharedConfig.appGroupID
-
     private(set) var tier: AccessTier?
     private(set) var consents: [ConsentRecord] = []
     private(set) var profile: BlobProfile?
@@ -163,12 +161,12 @@ final class AppState {
     private(set) var cloudAccount: AuthAccount?
     @ObservationIgnored var cloudIdentityDidChange: ((AuthAccount?) -> Void)?
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let storageKey = "appState.v1"
     private static let deletionIdentityKey = "cloud.deletionIdentity"
 
-    init(defaults: UserDefaults? = UserDefaults(suiteName: AppState.appGroupID)) {
-        self.defaults = defaults ?? .standard
+    init(defaults: UserDefaults? = UserDefaults(suiteName: SharedConfig.appGroupID)) {
+        self.defaults = SharedConfig.isDemo ? nil : (defaults ?? .standard)
         if let saved = SecureStore.get(Self.deletionIdentityKey) {
             cloudAccount = try? JSONDecoder().decode(AuthAccount.self, from: saved)
         }
@@ -246,7 +244,7 @@ final class AppState {
 
     // Preserve the age lock. A local reset also preserves the cloud account and its deletion target.
     func eraseEverything(keepCloudAccount: Bool = false) {
-        defaults.removeObject(forKey: storageKey)
+        defaults?.removeObject(forKey: storageKey)
         SharedStore.erase()
         tier = AgeLock.isLocked ? .restricted : nil
         consents = []; profile = nil; onboardingComplete = false
@@ -271,7 +269,7 @@ final class AppState {
     // MARK: Persistence
 
     private func load() {
-        guard let data = defaults.data(forKey: storageKey) else { return }
+        guard let data = defaults?.data(forKey: storageKey) else { return }
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         guard let s = try? dec.decode(PersistedState.self, from: data) else { return }
         tier = s.tier; consents = s.consents; profile = s.profile
@@ -285,6 +283,6 @@ final class AppState {
         s.tier = tier; s.consents = consents; s.profile = profile
         s.onboardingComplete = onboardingComplete
         s.account = account
-        if let data = try? enc.encode(s) { defaults.set(data, forKey: storageKey) }
+        if let data = try? enc.encode(s) { defaults?.set(data, forKey: storageKey) }
     }
 }
