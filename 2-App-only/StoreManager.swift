@@ -130,6 +130,12 @@ final class StoreManager {
             products = available
             trialEligibleIDs = eligible
             loadState = available.isEmpty ? .failed("Plans aren't available right now.") : .loaded
+            timeout.cancel()
+            // Entitlements can arrive before the catalog, leaving no subscription to query.
+            if let activeProductID, willAutoRenew == nil,
+               available.contains(where: { $0.id == activeProductID && $0.subscription != nil }) {
+                await refreshEntitlements()
+            }
         } catch {
             guard request == productRequest else { return }
             loadState = .failed("Plans couldn’t be loaded. Check your connection and try again.")

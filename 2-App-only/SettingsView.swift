@@ -19,6 +19,12 @@ private enum SettingsSheet: Identifiable {
     }
 }
 
+extension SharedState {
+    func secondBlobLanguage(preferred: AppLanguage) -> AppLanguage {
+        preferred == language ? (language == .japanese ? .french : .japanese) : preferred
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppState.self) private var app
     @Environment(StoreManager.self) private var store
@@ -40,7 +46,12 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var askInterval = SharedStore.load().askIntervalMinutes
     @State private var shared = SharedStore.load()
-    @State private var secondLanguage: AppLanguage = .japanese
+    @State private var preferredLanguage: AppLanguage = .japanese
+
+    private var secondLanguage: Binding<AppLanguage> {
+        Binding(get: { shared.secondBlobLanguage(preferred: preferredLanguage) },
+                set: { preferredLanguage = $0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -91,7 +102,7 @@ struct SettingsView: View {
                                 shared = SharedStore.load()
                             }
                         } else {
-                            Picker("Language", selection: $secondLanguage) {
+                            Picker("Language", selection: secondLanguage) {
                                 ForEach(AppLanguage.allCases.filter { $0 != shared.language }) {
                                     Text($0.displayName).tag($0)
                                 }
@@ -180,8 +191,9 @@ struct SettingsView: View {
     }
 
     private func createSecondBlob() {
-        let language = secondLanguage
+        let language = secondLanguage.wrappedValue
         SharedStore.mutate { s in
+            guard s.language != language, s.second == nil else { return }
             s.second = TogetherState(linkID: nil, language: language, name: "Pip",
                                      outfit: language.outfits.first ?? .none, skinHex: 0xB8CDB2,
                                      mode: .detachedSolo)

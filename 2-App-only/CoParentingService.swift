@@ -421,6 +421,7 @@ final class CoParentingStore {
             t.accessVerifiedAt = mode == .active ? verifiedAt : nil
             t.cloudOwnerID = myID
             if let blob {
+                t.syncedTotalCoins = blob.totalCoins
                 t.linkCoins = max(t.linkCoins ?? 0, blob.deviceCoins ?? 0)
                 t.linkAnswers = max(t.linkAnswers ?? 0, blob.deviceAnswers ?? 0)
                 if mode == .active, let pending = s.pendingLinkActivity,
@@ -565,6 +566,7 @@ final class CoParentingStore {
             t.cloudOwnerID = nil
             t.linkCoins = nil
             t.linkAnswers = nil
+            t.syncedTotalCoins = nil
             t.mode = .detachedSolo
             t.note = nil
             t.accessUntil = nil

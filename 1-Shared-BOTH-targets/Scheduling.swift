@@ -66,7 +66,7 @@ enum SlotScheduler {
                           calendar: Calendar = .current) -> Date? {
         for offset in 0...2 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { continue }
-            if let next = slots(on: day, state: state, isPro: isPro).first(where: { $0.start > date }) {
+            if let next = slots(on: day, state: state, isPro: isPro, calendar: calendar).first(where: { $0.start > date }) {
                 return next.start
             }
         }

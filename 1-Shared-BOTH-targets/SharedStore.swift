@@ -172,6 +172,7 @@ enum StreakRules {
     static func apply(streak: inout Int, lastDay: inout Date?, now: Date, isPro: Bool,
                       calendar: Calendar = .current) {
         let today = calendar.startOfDay(for: now)
+        if let lastDay, today <= lastDay { return }
         defer { lastDay = today }
         guard let last = lastDay else { streak = 1; return }
         let gap = calendar.dateComponents([.day], from: last, to: today).day ?? 0
@@ -200,6 +201,8 @@ struct TogetherState: Codable, Equatable {
     var cloudOwnerID: String?
     var linkCoins: Int?
     var linkAnswers: Int?
+    // Last server total for both parents. Never send this as a device counter.
+    var syncedTotalCoins: Int?
     var language: AppLanguage = .french
     var name = "Mochi"
     var outfit: BlobOutfit = .none
