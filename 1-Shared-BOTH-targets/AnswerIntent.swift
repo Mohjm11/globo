@@ -121,6 +121,15 @@ enum WidgetTheme: String, AppEnum {
 enum BlobChoice: String, AppEnum {
     case mine, together, second, keptCopy
 
+    var setupHint: String {
+        switch self {
+        case .mine: "Open Blobo to adopt me!"
+        case .together: "Co-parent a blob in the app first."
+        case .second: "Add a second blob in Settings (Blobo Pro)."
+        case .keptCopy: "When co-parenting ends, tap “Keep a copy” in Blobo."
+        }
+    }
+
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Blob"
     static let caseDisplayRepresentations: [BlobChoice: DisplayRepresentation] = [
         .mine: "My blob",

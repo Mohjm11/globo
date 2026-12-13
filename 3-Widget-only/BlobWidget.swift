@@ -76,10 +76,8 @@ enum TimelineBuilder {
                            careReference: s.lastAnsweredAt ?? s.createdAt, playable: true, note: nil)
         case .together, .second, .keptCopy:
             guard let t = s.slotState(choice) else {
-                let hint = choice == .together ? "Co-parent a blob in the app first."
-                                               : "Add a second blob in Settings (Blobo Pro)."
                 return Context(language: nil, answeredSlotID: nil, feedback: nil, careReference: s.createdAt,
-                               playable: false, note: hint)
+                               playable: false, note: nil)
             }
             let proOK = choice != .second || isPro
             return Context(language: t.language, answeredSlotID: t.answeredSlotID, feedback: t.feedback,
@@ -91,7 +89,7 @@ enum TimelineBuilder {
     static func phase(at date: Date, state: SharedState, isPro: Bool, choice: BlobChoice) -> WidgetPhase {
         let c = context(state, choice, isPro: isPro, at: date)
         guard let language = c.language else {
-            return .message(choice == .mine ? "Open Blobo to adopt me!" : (c.note ?? "Open Blobo to set this blob up."))
+            return .message(choice.setupHint)
         }
         if !c.playable { return .message(c.note ?? "Ask your friend to renew Blobo Pro.") }
         if let fb = c.feedback, date >= fb.answeredAt, date < fb.endsAt { return .feedback(fb) }
