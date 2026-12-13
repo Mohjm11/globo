@@ -367,6 +367,40 @@ final class PassportAndSlotTests: XCTestCase {
 }
 
 final class WidgetReadinessTests: XCTestCase {
+    func testSavedBlobHintExplainsHowToKeepACopy() {
+        let hint = BlobChoice.keptCopy.setupHint
+        XCTAssertTrue(hint.contains("Keep a copy"))
+        XCTAssertFalse(hint.contains("Pro"))
+        XCTAssertNotEqual(hint, BlobChoice.second.setupHint)
+    }
+
+    func testBoundariesIncludeEachTransitionOnce() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 5, day: 5, hour: 8)))
+        let state = SharedState()
+        let dates = SlotScheduler.boundaries(after: start, within: 24 * 3600, state: state,
+                                             isPro: false, calendar: calendar)
+        XCTAssertEqual(dates, [5, 11, 16, 24].map { start.addingTimeInterval(Double($0) * 3600) })
+        XCTAssertTrue(SlotScheduler.boundaries(after: start, within: 0, state: state,
+                                               isPro: false, calendar: calendar).isEmpty)
+    }
+
+    func testMultiDayBoundariesAcrossDaylightSavingChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        for (month, day) in [(3, 7), (10, 31)] {
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day)))
+            let end = try XCTUnwrap(calendar.date(byAdding: .day, value: 3, to: start))
+            let dates = SlotScheduler.boundaries(after: start, within: end.timeIntervalSince(start),
+                                                 state: SharedState(), isPro: false, calendar: calendar)
+            XCTAssertEqual(dates.map { calendar.component(.hour, from: $0) },
+                           [8, 13, 19, 0, 8, 13, 19, 0, 8, 13, 19, 0])
+            XCTAssertEqual(dates.last, end)
+            XCTAssertEqual(dates, Set(dates).sorted())
+        }
+    }
+
     func testSlotHoursFollowLocalClockAcrossDST() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))

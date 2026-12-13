@@ -73,19 +73,24 @@ enum SlotScheduler {
         return nil
     }
 
-    /// Start and end instants of slots in the next `window` seconds (timeline entry dates).
+    /// Unique chronological slot boundaries in (date, date + window].
     static func boundaries(after date: Date, within window: TimeInterval,
                            state: SharedState, isPro: Bool,
                            calendar: Calendar = .current) -> [Date] {
+        guard window.isFinite, window > 0 else { return [] }
         let limit = date.addingTimeInterval(window)
-        var out: [Date] = []
-        for offset in 0...1 {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { continue }
-            for s in slots(on: day, state: state, isPro: isPro) {
-                for d in [s.start, s.end] where d > date && d <= limit { out.append(d) }
+        var day = calendar.startOfDay(for: date)
+        var boundaries = Set<Date>()
+        while day <= limit {
+            for slot in slots(on: day, state: state, isPro: isPro, calendar: calendar) {
+                for instant in [slot.start, slot.end] where instant > date && instant <= limit {
+                    boundaries.insert(instant)
+                }
             }
+            guard let next = calendar.dateInterval(of: .day, for: day)?.end, next > day else { break }
+            day = next
         }
-        return out
+        return boundaries.sorted()
     }
 }
 
