@@ -401,6 +401,26 @@ final class WidgetReadinessTests: XCTestCase {
         }
     }
 
+    func testMidnightClockJumpDoesNotExtendFinalWidgetSlot() throws {
+        let transitions = [("America/Santiago", 9, 6), ("Africa/Cairo", 4, 24),
+                           ("America/Havana", 3, 8), ("Asia/Beirut", 3, 29)]
+        var state = SharedState()
+        state.activeEndHour = 24
+        for (zone, month, day) in transitions {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
+            let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day + 1)))
+            for pro in [false, true] {
+                let slots = SlotScheduler.slots(on: noon, state: state, isPro: pro, calendar: calendar)
+                XCTAssertEqual(slots.last?.end, midnight, zone)
+                let boundaries = SlotScheduler.boundaries(after: midnight.addingTimeInterval(-1800),
+                                                          within: 7200, state: state, isPro: pro, calendar: calendar)
+                XCTAssertEqual(boundaries, [midnight], zone)
+            }
+        }
+    }
+
     func testSlotHoursFollowLocalClockAcrossDST() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))

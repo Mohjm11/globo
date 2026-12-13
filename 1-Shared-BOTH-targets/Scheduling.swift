@@ -69,7 +69,8 @@ enum SlotScheduler {
         }
 
         func date(_ minutes: Int) -> Date? {
-            if minutes == 1440 { return calendar.date(byAdding: .day, value: 1, to: dayStart) }
+            // A midnight clock jump can make dayStart 01:00. Adding a day would preserve that hour.
+            if minutes == 1440 { return calendar.dateInterval(of: .day, for: dayStart)?.end }
             guard minutes >= 0 && minutes < 1440 else { return nil }
             let target = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0,
                                        of: dayStart, matchingPolicy: .strict, repeatedTimePolicy: .first)
