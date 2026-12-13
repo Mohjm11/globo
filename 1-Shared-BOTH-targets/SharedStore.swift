@@ -49,6 +49,7 @@ struct SharedState: Codable {
     var coins = 0
     var streak = 0
     var lastActiveDay: Date?
+    var streakTimeZoneID: String?
     var lastAnsweredAt: Date?
 
     // Shop
@@ -86,7 +87,7 @@ struct SharedState: Codable {
 
     enum CodingKeys: String, CodingKey {
         case language, outfit, skinHex, blobName, createdAt, cards, answeredSlotID, feedback
-        case totalAnswered, totalCorrect, coins, streak, lastActiveDay, lastAnsweredAt
+        case totalAnswered, totalCorrect, coins, streak, lastActiveDay, streakTimeZoneID, lastAnsweredAt
         case unlockedItems, roomTheme, lastReviveAt, rewardTimeZoneID, practiceCoinsDay, practiceCoinsToday
         case askIntervalMinutes, activeStartHour, activeEndHour
         case lifetimeCoins, lastWordID, prop, speedFeedDay, speedFeedPlaysToday, together, second, keptCopy, pendingLinkActivity
@@ -109,6 +110,7 @@ struct SharedState: Codable {
         totalCorrect = try v(.totalCorrect, 0)
         coins = try v(.coins, 0)
         streak = try v(.streak, 0)
+        streakTimeZoneID = try c.decodeIfPresent(String.self, forKey: .streakTimeZoneID)
         lastActiveDay = try c.decodeIfPresent(Date.self, forKey: .lastActiveDay)
         lastAnsweredAt = try c.decodeIfPresent(Date.self, forKey: .lastAnsweredAt)
         unlockedItems = try v(.unlockedItems, [])
@@ -186,8 +188,19 @@ struct SharedState: Codable {
         return overflow ? Int.max : sum
     }
 
+    /// Use one local day boundary across travel and relaunches, including DST changes.
+    func streakCalendar(_ calendar: Calendar) -> Calendar {
+        var fixed = calendar
+        if let id = streakTimeZoneID ?? rewardTimeZoneID, let zone = TimeZone(identifier: id) {
+            fixed.timeZone = zone
+        }
+        return fixed
+    }
+
     mutating func recordActivity(at now: Date, isPro: Bool, calendar: Calendar = .current) {
-        StreakRules.apply(streak: &streak, lastDay: &lastActiveDay, now: now, isPro: isPro, calendar: calendar)
+        let fixed = streakCalendar(calendar)
+        streakTimeZoneID = fixed.timeZone.identifier
+        StreakRules.apply(streak: &streak, lastDay: &lastActiveDay, now: now, isPro: isPro, calendar: fixed)
     }
 }
 
@@ -197,9 +210,18 @@ enum StreakRules {
                       calendar: Calendar = .current) {
         let today = calendar.startOfDay(for: now)
         if let lastDay, today <= lastDay { return }
-        defer { lastDay = today }
-        guard let last = lastDay else { streak = 1; return }
-        let gap = calendar.dateComponents([.day], from: last, to: today).day ?? 0
+        guard let last = lastDay else { streak = 1; lastDay = today; return }
+        let gap: Int
+        if calendar.startOfDay(for: last) == last {
+            gap = calendar.dateComponents([.day], from: last, to: today).day ?? 0
+        } else {
+            // A legacy save may have only a midnight from an unknown time zone.
+            // Count complete days once before switching to the saved calendar.
+            let elapsed = now.timeIntervalSince(last)
+            guard elapsed >= 86_400 else { return }
+            gap = Int(min(3, elapsed / 86_400))
+        }
+        lastDay = today
         switch gap {
         case ..<1: break                                   // same day
         case 1: streak = SharedState.add(1, to: streak)

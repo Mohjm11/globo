@@ -166,14 +166,19 @@ struct AgeGateView: View {
     @State private var month: Int?
     @State private var year: Int?
 
+    private let birthCalendar = AgePolicy.birthCalendar()
+
     private var years: [Int] {
-        let y = Calendar.current.component(.year, from: .now)
+        let y = birthCalendar.component(.year, from: .now)
         return Array((y - 100...y).reversed())
     }
 
     var body: some View {
         VStack(spacing: 16) {
             Text("When's your birthday?").font(Theme.Typography.title)
+            if Calendar.current.identifier != .gregorian {
+                Text("Use the Gregorian calendar.").font(Theme.Typography.caption)
+            }
             Text("This helps us set up the right experience. We don't save your birth date.")
                 .font(Theme.Typography.caption)
                 .multilineTextAlignment(.center)
@@ -182,7 +187,7 @@ struct AgeGateView: View {
                 Picker("Month", selection: $month) {
                     Text("Month").tag(Int?.none)
                     ForEach(1...12, id: \.self) { m in
-                        Text(Calendar.current.monthSymbols[m - 1]).tag(Int?.some(m))
+                        Text(birthCalendar.monthSymbols[m - 1]).tag(Int?.some(m))
                     }
                 }
                 .menuPill()

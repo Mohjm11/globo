@@ -51,6 +51,20 @@ struct PassportGroup: Identifiable {
 }
 
 enum Passport {
+    static func languages(in state: SharedState) -> [AppLanguage] {
+        var result: [AppLanguage] = []
+        for language in [state.language, state.second?.language, state.together?.language, state.keptCopy?.language] {
+            if let language, !result.contains(language) { result.append(language) }
+        }
+        return result
+    }
+
+    static func selection(_ preferred: AppLanguage?, in state: SharedState) -> AppLanguage? {
+        let available = languages(in: state)
+        if let preferred, available.contains(preferred) { return preferred }
+        return available.first
+    }
+
     static func isCollected(_ id: String, state: SharedState) -> Bool {
         state.cards[id]?.isCollected ?? false
     }
@@ -125,18 +139,12 @@ struct PassportView: View {
     @Environment(StoreManager.self) private var store
     @State private var state = SharedStore.load()
     @State private var language: AppLanguage?
-    @State private var showPractice = false
-    @State private var showSpeed = false
+    @State private var practiceLanguage: AppLanguage?
+    @State private var speedLanguage: AppLanguage?
     private let time = TimeOfDay()
 
-    private var languages: [AppLanguage] {
-        var out: [AppLanguage] = []
-        for l in [state.language, state.second?.language, state.together?.language] {
-            if let l, !out.contains(l) { out.append(l) }
-        }
-        return out
-    }
-    private var current: AppLanguage? { language ?? languages.first }
+    private var languages: [AppLanguage] { Passport.languages(in: state) }
+    private var current: AppLanguage? { Passport.selection(language, in: state) }
 
     var body: some View {
         NavigationStack {
@@ -150,11 +158,11 @@ struct PassportView: View {
                     }
                     if let current { header(current) }
                     HStack(spacing: 10) {
-                        Button { showPractice = true } label: {
+                        Button { practiceLanguage = current } label: {
                             Label("Practice", systemImage: "bolt.fill").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(PillButtonStyle(fill: Theme.Palette.sage))
-                        Button { showSpeed = true } label: {
+                        Button { speedLanguage = current } label: {
                             Label("Speed Feed", systemImage: "timer").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(PillButtonStyle(fill: Theme.Palette.honey))
@@ -171,8 +179,8 @@ struct PassportView: View {
             .foregroundStyle(Theme.Palette.espresso)
             .navigationTitle("Passport")
             .onAppear { state = SharedStore.load() }
-            .sheet(isPresented: $showPractice, onDismiss: { state = SharedStore.load() }) { PracticeView() }
-            .fullScreenCover(isPresented: $showSpeed, onDismiss: { state = SharedStore.load() }) { SpeedFeedView() }
+            .sheet(item: $practiceLanguage, onDismiss: { state = SharedStore.load() }) { PracticeView(language: $0) }
+            .fullScreenCover(item: $speedLanguage, onDismiss: { state = SharedStore.load() }) { SpeedFeedView(language: $0) }
         }
     }
 
@@ -241,6 +249,7 @@ struct PassportView: View {
 // MARK: - 60-second Speed Feed
 
 struct SpeedFeedView: View {
+    let language: AppLanguage
     private enum Phase { case ready, running, done(score: Int, coins: Int) }
 
     @Environment(StoreManager.self) private var store
@@ -381,7 +390,6 @@ struct SpeedFeedView: View {
 
     private func nextQuestion() {
         counter += 1
-        guard let language = state.language else { return }
         let now = Date()
         let slot = Slot(id: "speed-\(Int(now.timeIntervalSince1970 * 1000))-\(counter)",
                         start: now, end: now.addingTimeInterval(60))

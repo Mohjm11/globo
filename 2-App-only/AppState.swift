@@ -49,9 +49,20 @@ enum AgePolicy {
         return minimumAge(region: region)
     }
 
+    // The picker and age gate must agree on the era, year and month numbering.
+    static func birthCalendar(from device: Calendar = .current) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = device.locale ?? .current
+        calendar.timeZone = device.timeZone
+        return calendar
+    }
+
     /// Age assuming the *youngest possible* birthday in the chosen month (last day).
     static func age(birthMonth: Int, birthYear: Int,
                     now: Date = .now, calendar: Calendar = .current) -> Int {
+        let calendar = birthCalendar(from: calendar)
+        guard (1...12).contains(birthMonth), birthYear > 0,
+              birthYear <= calendar.component(.year, from: now) else { return 0 }
         var comps = DateComponents(year: birthYear, month: birthMonth)
         guard let first = calendar.date(from: comps),
               let days = calendar.range(of: .day, in: .month, for: first)?.count
@@ -63,10 +74,8 @@ enum AgePolicy {
 
     static func tier(birthMonth: Int, birthYear: Int, region: String?,
                      storefrontAlpha3: String? = nil, now: Date = .now,
-                     calendar: Calendar = .current, isDemo: Bool = SharedConfig.isDemo) -> AccessTier {
-        // DemoSeed supplies a fixed Gregorian birthday regardless of the device calendar.
-        let birthCalendar = isDemo ? Calendar(identifier: .gregorian) : calendar
-        return age(birthMonth: birthMonth, birthYear: birthYear, now: now, calendar: birthCalendar)
+                     calendar: Calendar = .current) -> AccessTier {
+        age(birthMonth: birthMonth, birthYear: birthYear, now: now, calendar: calendar)
             >= minimumAge(region: region, storefrontAlpha3: storefrontAlpha3) ? .full : .restricted
     }
 }
