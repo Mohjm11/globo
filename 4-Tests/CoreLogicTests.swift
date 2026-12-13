@@ -700,3 +700,51 @@ final class CottagecoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(step, 960 / 256.0)
     }
 }
+
+final class CalendarIsolationTests: XCTestCase {
+    func testCalendarChangesPreserveLocalWindowsAndAnswerIdentity() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 5, day: 6, hour: 9)))
+        for pro in [false, true] {
+            let slots = SlotScheduler.slots(on: now, state: SharedState(), isPro: pro, calendar: calendar)
+            let first = try XCTUnwrap(slots.first)
+            XCTAssertEqual(calendar.component(.hour, from: first.start), pro ? 7 : 8)
+            for id in [Calendar.Identifier.buddhist, .hebrew, .japanese, .persian, .islamicUmmAlQura] {
+                var changed = Calendar(identifier: id)
+                changed.timeZone = calendar.timeZone
+                let other = SlotScheduler.slots(on: now, state: SharedState(), isPro: pro, calendar: changed)
+                XCTAssertEqual(other, slots)
+                XCTAssertTrue(other[0].alreadyAnswered(first.id, feedback: nil, calendar: changed))
+                XCTAssertFalse(other[1].alreadyAnswered(first.id, feedback: nil, calendar: changed))
+            }
+        }
+    }
+
+    func testLegacyAnswersBlockReplaysWithoutBlockingFutureDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 5, day: 6, hour: 9)))
+        let slots = SlotScheduler.slots(on: now, state: SharedState(), isPro: false, calendar: calendar)
+        for previous in ["25690506-0480", "20260506-0480", "00080506-0480"] {
+            let feedback = Feedback(slotID: previous, cardID: "fr_cafe", wasCorrect: true,
+                                    answeredAt: now, coinsEarned: 5, prompt: "café", meaning: "coffee")
+            for saved in [feedback, nil] {
+                XCTAssertTrue(slots[0].alreadyAnswered(previous, feedback: saved, calendar: calendar))
+                XCTAssertFalse(slots[1].alreadyAnswered(previous, feedback: saved, calendar: calendar))
+            }
+        }
+        XCTAssertFalse(slots[0].alreadyAnswered("25690505-1140", feedback: nil, calendar: calendar))
+    }
+
+    func testDemoBirthdayUsesGregorianCalendarOnlyForDemo() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-06T09:00:00Z"))
+        for id in [Calendar.Identifier.japanese, .persian, .islamicUmmAlQura] {
+            let calendar = Calendar(identifier: id)
+            XCTAssertEqual(AgePolicy.tier(birthMonth: 1, birthYear: 1990, region: "US", now: now,
+                                          calendar: calendar, isDemo: true), .full)
+            XCTAssertEqual(AgePolicy.tier(birthMonth: 1, birthYear: calendar.component(.year, from: now),
+                                          region: "US", now: now, calendar: calendar, isDemo: false), .restricted)
+        }
+    }
+}

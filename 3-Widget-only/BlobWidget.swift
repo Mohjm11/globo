@@ -97,7 +97,7 @@ enum TimelineBuilder {
         guard let slot = SlotScheduler.current(at: date, state: state, isPro: isPro) else {
             return .resting(next: SlotScheduler.nextStart(after: date, state: state, isPro: isPro))
         }
-        if c.answeredSlotID.map({ $0 >= slot.id }) == true {
+        if slot.alreadyAnswered(c.answeredSlotID, feedback: c.feedback) {
             return .resting(next: SlotScheduler.nextStart(after: date, state: state, isPro: isPro))
         }
         guard let q = QuestionEngine.question(slot: slot, language: language, state: state) else {
