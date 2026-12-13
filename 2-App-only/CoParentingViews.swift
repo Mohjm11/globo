@@ -266,7 +266,11 @@ struct CoParentingHubView: View {
                 Text(blob?.name ?? cached?.name ?? "Our blob").font(Theme.Typography.title)
                 HStack(spacing: 16) {
                     Label("\(blob?.streak ?? cached?.streak ?? 0)-day streak", systemImage: "flame.fill")
-                    Label("\(blob?.totalCoins ?? 0) coins together", systemImage: "star.circle.fill")
+                    if let total = blob?.totalCoins {
+                        Label("\(total) coins together", systemImage: "star.circle.fill")
+                    } else if let total = cached?.syncedTotalCoins {
+                        Label("\(total) coins together at last sync", systemImage: "star.circle.fill")
+                    }
                 }
                 .font(Theme.Typography.caption)
             }

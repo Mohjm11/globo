@@ -546,3 +546,91 @@ final class LaunchHardeningTests: XCTestCase {
         XCTAssertEqual(SupabaseClient.errorMessage(prefixedError, status: 400), "slot_in_use")
     }
 }
+
+final class SpeedFeedRoundTests: XCTestCase {
+    private func question(_ slot: String) -> Question {
+        Question(slotID: slot, cardID: "fr_cafe", prompt: "le café", reading: nil,
+                 choices: ["coffee", "tea", "water"], correctIndex: 0, isNew: false)
+    }
+
+    func testOnlyCurrentQuestionCanBeAnsweredOnce() {
+        let start = ContinuousClock.now
+        var round = SpeedFeedRound(start: start)
+        let first = question("one")
+        let second = question("two")
+        round.question = first
+        XCTAssertFalse(round.accept(-1, for: first, at: start))
+        XCTAssertTrue(round.accept(0, for: first, at: start))
+        XCTAssertFalse(round.accept(0, for: first, at: start))
+        round.question = second
+        XCTAssertFalse(round.accept(1, for: first, at: start))
+        XCTAssertTrue(round.accept(1, for: second, at: start))
+    }
+
+    func testDeadlineRejectsAnswersEvenBeforeNextTimerTick() {
+        let start = ContinuousClock.now
+        let end = start.advanced(by: .seconds(60))
+        var round = SpeedFeedRound(start: start)
+        let q = question("one")
+        round.question = q
+        XCTAssertEqual(round.remaining(at: start.advanced(by: .seconds(42))), 18)
+        XCTAssertTrue(round.accept(0, for: q, at: end.advanced(by: .milliseconds(-1))))
+        round.question = question("two")
+        XCTAssertFalse(round.accept(0, for: question("two"), at: end))
+        XCTAssertFalse(round.accept(0, for: question("two"), at: end.advanced(by: .seconds(1))))
+        XCTAssertEqual(round.remaining(at: end.advanced(by: .seconds(1))), 0)
+    }
+}
+
+final class LocalProgressTests: XCTestCase {
+    func testClockRollbackCannotAdvanceStreak() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        for pro in [false, true] {
+            var state = SharedState()
+            for offset in [0, -1, 0, -2, 0] {
+                state.recordActivity(at: today.addingTimeInterval(Double(offset) * 86400),
+                                     isPro: pro, calendar: calendar)
+                XCTAssertEqual(state.lastActiveDay, today)
+                XCTAssertEqual(state.streak, 1)
+            }
+            state.recordActivity(at: today.addingTimeInterval(86400), isPro: pro, calendar: calendar)
+            XCTAssertEqual(state.streak, 2)
+        }
+    }
+
+    func testNextStartUsesSuppliedTimeZone() throws {
+        for zone in ["Asia/Tokyo", "America/New_York"] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 5, day: 5, hour: 18)))
+            let next = SlotScheduler.nextStart(after: date, state: SharedState(), isPro: false, calendar: calendar)
+            XCTAssertEqual(next, date.addingTimeInterval(3600))
+        }
+    }
+
+    func testSecondLanguageAlwaysDiffersFromPrimary() {
+        var state = SharedState()
+        for primary in AppLanguage.allCases {
+            state.language = primary
+            for preferred in AppLanguage.allCases {
+                let selected = state.secondBlobLanguage(preferred: preferred)
+                XCTAssertNotEqual(selected, primary)
+                if preferred != primary { XCTAssertEqual(selected, preferred) }
+            }
+        }
+    }
+
+    func testSharedCoinTotalSurvivesReloadWithoutChangingDeviceCounters() throws {
+        let id = UUID()
+        var state = SharedState()
+        state.together = TogetherState(linkID: id, answerGeneration: UUID(), cloudOwnerID: "guest",
+                                       linkCoins: 10, linkAnswers: 2, syncedTotalCoins: 45, mode: .readOnly)
+        let saved = try JSONDecoder().decode(SharedState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.together?.syncedTotalCoins, 45)
+        let base = SharedBlobRecord(blobID: UUID(), name: "Pip", outfit: .none, skinHex: 0, appearanceUpdatedAt: .now)
+        let record = CoParentingStore.localRecord(base: base, linkID: id, myID: "guest", state: saved)
+        XCTAssertEqual(record.coinsByUser, ["guest": 10])
+    }
+}

@@ -71,6 +71,26 @@ enum Passport {
     }
 }
 
+struct SpeedFeedRound {
+    private let deadline: ContinuousClock.Instant
+    var question: Question?
+
+    init(start: ContinuousClock.Instant = .now) {
+        deadline = start.advanced(by: .seconds(SpeedFeedEngine.duration))
+    }
+
+    func remaining(at now: ContinuousClock.Instant = .now) -> TimeInterval {
+        let delta = now.duration(to: deadline).components
+        return max(0, Double(delta.seconds) + Double(delta.attoseconds) / 1e18)
+    }
+
+    mutating func accept(_ index: Int, for displayed: Question, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard now < deadline, question == displayed, displayed.choices.indices.contains(index) else { return false }
+        question = nil
+        return true
+    }
+}
+
 enum SpeedFeedEngine {
     static let duration: TimeInterval = 60
     static let maxCoinsPerRun = 15
@@ -229,7 +249,7 @@ struct SpeedFeedView: View {
     @State private var phase: Phase = .ready
     @State private var remaining = SpeedFeedEngine.duration
     @State private var score = 0
-    @State private var question: Question?
+    @State private var round = SpeedFeedRound()
     @State private var counter = 0
     @State private var mood: BlobMood = .idle
     private let time = TimeOfDay()
@@ -256,7 +276,7 @@ struct SpeedFeedView: View {
 
                 switch phase {
                 case .ready: readyCard
-                case .running: if let question { questionCard(question) }
+                case .running: if let question = round.question { questionCard(question) }
                 case .done(let score, let coins): doneCard(score: score, coins: coins)
                 }
                 Spacer(minLength: 0)
@@ -323,6 +343,7 @@ struct SpeedFeedView: View {
     private func start() {
         state = SharedStore.load()
         score = 0
+        round = SpeedFeedRound()
         remaining = SpeedFeedEngine.duration
         mood = .idle
         phase = .running
@@ -331,7 +352,7 @@ struct SpeedFeedView: View {
 
     private func tick() {
         guard case .running = phase else { return }
-        remaining -= 0.1
+        remaining = round.remaining()
         if remaining <= 0 {
             remaining = 0
             let coins = SpeedFeedEngine.finish(score: score, isPro: store.isPro)
@@ -342,6 +363,7 @@ struct SpeedFeedView: View {
     }
 
     private func answer(_ index: Int, _ q: Question) {
+        guard case .running = phase, round.accept(index, for: q) else { return }
         let correct = index == q.correctIndex
         AnswerEngine.submitPractice(cardID: q.cardID, isCorrect: correct, isPro: store.isPro, awardCoins: false)
         if correct {
@@ -363,6 +385,6 @@ struct SpeedFeedView: View {
         let now = Date()
         let slot = Slot(id: "speed-\(Int(now.timeIntervalSince1970 * 1000))-\(counter)",
                         start: now, end: now.addingTimeInterval(60))
-        question = QuestionEngine.question(slot: slot, language: language, state: state)
+        round.question = QuestionEngine.question(slot: slot, language: language, state: state)
     }
 }
