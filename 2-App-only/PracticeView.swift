@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct PracticeView: View {
+    let language: AppLanguage
     @Environment(StoreManager.self) private var store
     @Environment(\.dismiss) private var dismiss
     @AppStorage("speakEnabled") private var speakEnabled = true
@@ -95,7 +96,7 @@ struct PracticeView: View {
 
     private func speakerButton(_ q: Question) -> some View {
         Button {
-            if store.isPro, let language = state.language {
+            if store.isPro {
                 Speaker.shared.speak(q.prompt, language: language)
             } else {
                 showPaywall = true
@@ -117,7 +118,7 @@ struct PracticeView: View {
         mood = correct ? .happy : .sad
         if correct { Haptics.success(); SoundEngine.shared.play(.correct) }
         else { Haptics.wrong(); SoundEngine.shared.play(.wrong) }
-        if store.isPro && speakEnabled, let language = state.language {
+        if store.isPro && speakEnabled {
             Speaker.shared.speak(q.prompt, language: language)
         }
     }
@@ -127,7 +128,6 @@ struct PracticeView: View {
         mood = .idle
         earned = 0
         counter += 1
-        guard let language = state.language else { return }
         let now = Date()
         let slot = Slot(id: "practice-\(Int(now.timeIntervalSince1970))-\(counter)",
                         start: now, end: now.addingTimeInterval(60))
