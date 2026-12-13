@@ -862,3 +862,34 @@ final class TravelAndPassportTests: XCTestCase {
         }
     }
 }
+
+final class PracticeRoundTests: XCTestCase {
+    private func question(_ slot: String) -> Question {
+        Question(slotID: slot, cardID: "fr_cafe", prompt: "le café", reading: nil,
+                 choices: ["coffee", "tea", "water"], correctIndex: 0, isNew: false)
+    }
+
+    func testDelayedAnswerCannotClaimNextRoundEvenForSameCard() {
+        let first = question("practice-1")
+        let second = question("practice-2")
+        var round = PracticeRound(question: first)
+        XCTAssertTrue(round.accept(0, for: first))
+        XCTAssertFalse(round.accept(0, for: first))
+        round = PracticeRound(question: second)
+        XCTAssertFalse(round.accept(0, for: first))
+        XCTAssertNil(round.picked)
+        XCTAssertTrue(round.accept(1, for: second))
+        XCTAssertFalse(round.accept(0, for: second))
+        XCTAssertEqual(round.picked, 1)
+    }
+
+    func testInvalidChoicesDoNotConsumePracticeAnswer() {
+        let q = question("practice-1")
+        var round = PracticeRound(question: nil)
+        XCTAssertFalse(round.accept(0, for: q))
+        round = PracticeRound(question: q)
+        XCTAssertFalse(round.accept(-1, for: q))
+        XCTAssertFalse(round.accept(q.choices.count, for: q))
+        XCTAssertTrue(round.accept(0, for: q))
+    }
+}
