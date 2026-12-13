@@ -737,14 +737,108 @@ final class CalendarIsolationTests: XCTestCase {
         XCTAssertFalse(slots[0].alreadyAnswered("25690505-1140", feedback: nil, calendar: calendar))
     }
 
-    func testDemoBirthdayUsesGregorianCalendarOnlyForDemo() throws {
+    func testDemoAndOnboardingUseGregorianBirthdays() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-06T09:00:00Z"))
         for id in [Calendar.Identifier.japanese, .persian, .islamicUmmAlQura] {
             let calendar = Calendar(identifier: id)
             XCTAssertEqual(AgePolicy.tier(birthMonth: 1, birthYear: 1990, region: "US", now: now,
-                                          calendar: calendar, isDemo: true), .full)
-            XCTAssertEqual(AgePolicy.tier(birthMonth: 1, birthYear: calendar.component(.year, from: now),
-                                          region: "US", now: now, calendar: calendar, isDemo: false), .restricted)
+                                          calendar: calendar), .full)
+            XCTAssertEqual(AgePolicy.tier(birthMonth: 1, birthYear: 2026,
+                                          region: "US", now: now, calendar: calendar), .restricted)
+        }
+    }
+}
+
+final class TravelAndPassportTests: XCTestCase {
+    private func calendar(_ zone: String) throws -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+        return cal
+    }
+
+    func testTravelPreservesStreakThroughRelaunchAndDaylightSaving() throws {
+        let home = try calendar("America/New_York")
+        let start = try XCTUnwrap(home.date(from: DateComponents(year: 2026, month: 3, day: 8)))
+        var state = SharedState()
+        state.recordActivity(at: start, isPro: false, calendar: home)
+        state = try JSONDecoder().decode(SharedState.self, from: JSONEncoder().encode(state))
+        for zone in ["Europe/Paris", "Pacific/Kiritimati", "Pacific/Honolulu"] {
+            let away = try calendar(zone)
+            var copy = state
+            copy.recordActivity(at: start.addingTimeInterval(23 * 3600 - 1), isPro: false, calendar: away)
+            XCTAssertEqual(copy.streak, 1)
+            copy.recordActivity(at: start.addingTimeInterval(23 * 3600), isPro: false, calendar: away)
+            XCTAssertEqual(copy.streak, 2)
+            copy.recordActivity(at: start.addingTimeInterval(24 * 3600), isPro: false, calendar: home)
+            XCTAssertEqual(copy.streak, 2)
+        }
+    }
+
+    func testOlderStreakSurvivesEastwardTravel() throws {
+        let paris = try calendar("Europe/Paris")
+        let midnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-06T00:00:00Z"))
+        var state = SharedState()
+        state.lastActiveDay = midnight
+        state.streak = 7
+        state.recordActivity(at: midnight.addingTimeInterval(23 * 3600), isPro: false, calendar: paris)
+        XCTAssertEqual(state.lastActiveDay, midnight)
+        state.recordActivity(at: midnight.addingTimeInterval(33 * 3600), isPro: false, calendar: paris)
+        XCTAssertEqual(state.streak, 8)
+    }
+
+    func testEverySecondaryLanguageIsSelectableForStudy() {
+        for primary in AppLanguage.allCases {
+            for other in AppLanguage.allCases where other != primary {
+                var state = SharedState()
+                state.language = primary
+                state.second = TogetherState(language: other)
+                XCTAssertEqual(Passport.selection(other, in: state), other)
+                state.second = nil
+                XCTAssertEqual(Passport.selection(other, in: state), primary)
+            }
+        }
+    }
+
+    func testKeptCopyLanguageAndStickersRemainAvailable() throws {
+        var state = SharedState()
+        state.language = .french
+        state.keptCopy = TogetherState(language: .german, mode: .detachedSolo)
+        state.together = TogetherState(language: .german)
+        XCTAssertEqual(Passport.languages(in: state), [.french, .german])
+        state.together = nil
+        let entry = try XCTUnwrap(VocabLibrary.shared.entries(for: .german).first)
+        var card = CardState.new(id: entry.id)
+        SM2.review(&card, correct: true)
+        state.cards[entry.id] = card
+        let saved = try JSONDecoder().decode(SharedState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(Passport.selection(.german, in: saved), .german)
+        XCTAssertEqual(Passport.progress(language: .german, state: saved).collected, 1)
+    }
+
+    func testLegacyStickerSurvivesMissAndReload() throws {
+        for repetitions in [0, 3] {
+            let json = Data(#"{"id":"fr_cafe","repetitions":\#(repetitions)}"#.utf8)
+            var card = try JSONDecoder().decode(CardState.self, from: json)
+            SM2.review(&card, correct: false)
+            let saved = try JSONDecoder().decode(CardState.self, from: JSONEncoder().encode(card))
+            XCTAssertEqual(saved.isCollected, repetitions > 0)
+            XCTAssertEqual(saved.repetitions, 0)
+        }
+    }
+
+    func testPickerAndAgeUseTheSameGregorianMonthAndYear() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-05-06T09:00:00Z"))
+        for id in [Calendar.Identifier.japanese, .hebrew, .coptic, .islamicUmmAlQura, .buddhist] {
+            var device = Calendar(identifier: id)
+            device.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+            let picker = AgePolicy.birthCalendar(from: device)
+            XCTAssertEqual(picker.component(.year, from: now), 2026)
+            XCTAssertEqual(picker.monthSymbols.count, 12)
+            XCTAssertEqual(picker.timeZone, device.timeZone)
+            XCTAssertEqual(AgePolicy.age(birthMonth: 4, birthYear: 1990, now: now, calendar: device), 36)
+            XCTAssertEqual(AgePolicy.age(birthMonth: 13, birthYear: 1990, now: now, calendar: device), 0)
+            XCTAssertEqual(AgePolicy.tier(birthMonth: 5, birthYear: 2013, region: "US", now: now,
+                                          calendar: device), .restricted)
         }
     }
 }

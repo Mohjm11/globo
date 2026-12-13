@@ -32,7 +32,8 @@ struct CardState: Codable, Hashable {
         intervalDays = (try? c.decodeIfPresent(Int.self, forKey: .intervalDays)) ?? 0
         repetitions = (try? c.decodeIfPresent(Int.self, forKey: .repetitions)) ?? 0
         lapses = (try? c.decodeIfPresent(Int.self, forKey: .lapses)) ?? 0
-        correctCount = (try? c.decodeIfPresent(Int.self, forKey: .correctCount)) ?? 0
+        // Older cards used repetitions as the only evidence of a collected sticker.
+        correctCount = (try? c.decodeIfPresent(Int.self, forKey: .correctCount)) ?? (repetitions > 0 ? 1 : 0)
         due = (try? c.decodeIfPresent(Date.self, forKey: .due)) ?? Date()
         lastReviewed = try? c.decodeIfPresent(Date.self, forKey: .lastReviewed)
     }
